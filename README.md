@@ -4,14 +4,14 @@
 short report, or a whole book with covers, a glossary and an index. It prints with a browser, so there's no TeX to install and no
 LaTeX error to look up.
 
-[Open a finished report](https://github.com/InqiMe/sphinxext-book/blob/main/examples/air-report.pdf) of two pages. This is a page
-of another one:
+Here is [a finished report](https://github.com/InqiMe/sphinxext-book/blob/main/examples/air-report.pdf) of two pages. This page comes
+from another one:
 
 ![A page with a table of four findings and a listing of Python code below it. In the margin, the grades "critical", "important" and "minor" are explained.](https://raw.githubusercontent.com/InqiMe/sphinxext-book/main/images/report-findings.png)
 
 The notes in the margin come from your own glossary.
 
-This is the cover of a book, and one of its chapters:
+And this is a book, with its cover and the first page of a chapter:
 
 <p>
   <img src="https://raw.githubusercontent.com/InqiMe/sphinxext-book/main/images/book-cover.png" alt="A front cover. It has the title Garden station and a subtitle, a drawing of a sun, rain and three waves, and at the foot the version, the date and a web address." width="280">
@@ -22,9 +22,9 @@ This is the cover of a book, and one of its chapters:
 ## Getting started
 
 You need Python 3.13 or later, Sphinx 9.2 or later, below 10, and one of the browsers Chromium, Google Chrome and Microsoft
-Edge. On Debian, `sudo apt install chromium python3-venv` installs one, and what the next step needs. On Fedora, use
+Edge. On Debian, `sudo apt install chromium python3-venv` gets you a browser and the tool for the next step. On Fedora, use
 `sudo dnf install chromium`. On Ubuntu, install `python3-venv` and [Google Chrome](https://www.google.com/chrome/). If the build
-finds no browser, it
+can't find a browser, it
 [stops and says what to install](https://github.com/InqiMe/sphinxext-book/blob/main/docs/messages.md#what-stops-it).
 
 Make a virtual environment with `python3 -m venv venv` and activate it with `. venv/bin/activate`. Then print a first report,
@@ -36,8 +36,8 @@ sphinxext-book new hall-review
 sphinx-build -M book hall-review hall-review/_build
 ```
 
-The second command makes a folder with a first page, `index.md`, and the settings, `conf.py`. Files that are there already stay
-as they are. The PDF is `hall-review/_build/book/hall-review.pdf`.
+The second command makes a folder with a first page, `index.md`, and the settings, `conf.py`. It leaves files alone that are
+already there. The PDF is `hall-review/_build/book/hall-review.pdf`.
 
 Now write your report into `hall-review/index.md`, and run the last command again whenever you want to see it. The date under the
 title only changes when you change it in `conf.py`.
