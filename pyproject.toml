@@ -46,7 +46,7 @@ scan-code = ["segno>=1.6"]
 sphinxext-book = "sphinxext.book.command:main"
 
 [dependency-groups]
-dev = ["myst-parser==5.2.1", "pytest==9.2.0", "pyyaml==6.0.5", "ruff==0.17.5", "segno==1.6.6"]
+dev = ["myst-parser==5.2.1", "pytest==9.2.0", "pyyaml==6.0.5", "ruff==0.17.8", "segno==1.6.6"]
 
 [tool.hatch.version]
 path = "src/sphinxext/book/__init__.py"

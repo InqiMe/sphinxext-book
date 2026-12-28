@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 
 DOCUMENTS = Path(__file__).parent / "documents"
+# On a server that runs checks, Sphinx prints its messages in colour, and the tests compare plain text. Every build inherits this.
+os.environ["NO_COLOR"] = "1"
 # What the `conf.py` of a small project says, where a test doesn't say something else.
 SETTINGS = {"project": "A project", "today": "1 January 2026", "language": "en", "myst_heading_anchors": 3}
 
