@@ -1,0 +1,72 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes its older run worthless. Every push to main keeps its own run,
+# so that each commit there has a result.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # The tests start this browser, which GitHub's machines have.
+  BOOK_CHROMIUM: google-chrome
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # A failure in one job shouldn't hide the results of the others.
+      fail-fast: false
+      matrix:
+        # Every version that pyproject.toml names.
+        python-version: ["3.13", "3.14", "3.15"]
+        # Each test prints documents, so one job alone would take longer than the ten minutes that it has.
+        tests:
+          - tests/test_odt.py tests/test_odt_untidy.py tests/test_documentation.py tests/test_messages.py tests/test_workflows.py
+          - tests/test_every_word.py tests/test_fonts.py tests/test_new.py tests/test_odt_reference.py tests/test_pdf.py tests/test_titles.py
+          - tests/test_contents.py tests/test_index.py tests/test_installed_package.py tests/test_projects.py tests/test_report.py
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
+      # LibreOffice is for the ODT. The typefaces are for the signs that those of the package lack.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libreoffice-writer-nogui fonts-noto-core fonts-noto-cjk
+      # The editable install brings Sphinx in the range that pyproject.toml allows.
+      - run: uv pip install --group dev --editable .
+      - run: PYTHONPATH=src python -m pytest -q ${{ matrix.tests }}
+      - run: ruff check .
+
+  # The checks above import the code from src/. This job builds the package and installs the wheel
+  # into an environment of its own, so that a file or a dependency that the package lacks is noticed.
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          activate-environment: true
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends libreoffice-writer-nogui
+      - run: uv build --out-dir dist
+      - run: uv venv wheel-only
+      - run: uv pip install --python wheel-only "$(ls dist/*.whl)[markdown,scan-code]"
+      # The test runs in this environment, and Sphinx with the wheel in the other one.
+      - run: uv pip install --group dev --editable .
+      - run: python -m pytest -q tests/test_installed_package.py
+        env:
+          BOOK_PACKAGE_PYTHON: wheel-only/bin/python

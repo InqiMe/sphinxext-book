@@ -1,0 +1,22 @@
+{#- The title page of a book, which is its front cover. -#}
+<header class="title-page {% if book.front_picture %}cover-drawn{% else %}cover-band{% endif %}">
+<div class="cover-picture">{{ book.front_picture }}</div>
+<div class="cover-words">
+<h1>{{ book.title_marks }}{{ book.title|e }}</h1>
+{%- if book.subtitle %}
+<p class="subtitle">{{ book.subtitle|e }}</p>
+{%- endif %}
+</div>
+<div class="cover-foot">
+<p class="edition">
+{%- if book.release %}<span>{{ book.words.version }} {{ book.release|e }}</span>{% endif -%}
+<span>{{ book.date|e }}</span>
+</p>
+{%- if book.online %}
+<p class="cover-address"><span>{{ book.words.online }}</span> <a href="{{ book.online|e }}">{{ book.online|e }}</a></p>
+{%- endif %}
+</div>
+</header>
+{%- if book.rights %}
+{% include "book-rights.html" %}
+{%- endif %}

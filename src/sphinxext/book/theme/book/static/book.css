@@ -1,0 +1,324 @@
+/* The look of a book and of a report: one column of text, with the notes on terms in the margin beside it.
+
+   The text follows the values of WCAG's criterion 1.4.8. Its lines end where the words end, stand one and a half times
+   their size apart, and hold at most 80 characters. A blank line parts two paragraphs, so none is indented. Such a page
+   holds more air than text, so rules and spaces follow the same step of 15.75 pt.
+
+   The build writes a second stylesheet with the fonts, the widths of the form and the rules of its pages. */
+
+:root {
+    --text-face: "Source Serif 4", "Iosevka", serif;
+    --head-face: "Source Serif 4 Subhead", "Iosevka", serif;
+    --display-face: "Source Serif 4 Display", "Iosevka", serif;
+    --label-face: "Source Sans 3", "Iosevka", sans-serif;
+    --code-face: "Iosevka", monospace;
+    --text-size: 10.5pt;
+    --text-line: 15.75pt;
+    --label-line: 14.25pt;
+    --code-line: 13pt;
+    --step: 15.75pt;
+    --row: 0.35mm;
+    --note: 48mm;
+    --gap: 8mm;
+    --paper: #ffffff;
+    --ink: #000000;
+    /* What steps back: the head and the foot, a subtitle, a comment in code. It still has 10.9:1 on paper. */
+    --second-ink: #3d3d3d;
+    /* Rules part blocks, so they need less weight than words, and at 4.5:1 they stay visible. */
+    --rule: #767676;
+    /* The lines of the contents help the eye, and nothing is lost without them. */
+    --faint: #c9c9c9;
+    /* The accent marks what helps to find a place, such as the numbers of chapters. It has 10.4:1 on paper. */
+    --accent: #004750;
+    /* A note is blue and a warning is amber: the bars on both sides, the ground between them and the box's title. */
+    --note-bar: #2f6cad;
+    --note-ground: #eef4fb;
+    --note-ink: #1d4672;
+    --warning-bar: #b46a00;
+    --warning-ground: #fdf4e3;
+    --warning-ink: #6b3f00;
+}
+
+/* The page.
+
+   There are no ligatures, so a search for "file" and a copy of "->" give those very characters. The rule is marked as
+   important, since each "font" below would switch them on again. On a screen the page is
+   as wide as the text area on paper, so the build can measure what fits. */
+* { box-sizing: border-box; font-variant-ligatures: none !important; }
+html { background: var(--paper); color: var(--ink); font-kerning: normal; }
+/* A word that is longer than its line breaks, since it would leave the page otherwise. */
+body { margin: 0; font-family: var(--text-face); font-size: var(--text-size); line-height: var(--text-line); hyphens: none; overflow-wrap: break-word; }
+@media screen { body { width: var(--block); margin: 10mm auto; } }
+@media print { body { margin-inline-start: var(--inset-start); } }
+section, header { margin: 0; }
+/* The notes beside the text stay inside their chapter. */
+section > div.text { width: var(--column); display: flow-root; }
+/* What is wider than the text begins below the notes. */
+.wide { width: var(--block); clear: both; }
+
+/* Headings. A chapter opens low on a new page, with its number above its title. The contents, the introduction and the
+   book's own parts have no number, so they begin higher. Sphinx can give a part a number, and then it opens like a
+   chapter. */
+h1, h2, h3, h4, h5, h6 { font-family: var(--head-face); margin: 0; break-after: avoid; break-inside: avoid; text-wrap: balance; }
+h1 code, h2 code, h3 code { font-weight: inherit; }
+/* In a heading, code keeps to the size of the letters around it as it does in the text. */
+:is(h1, h2) :is(code, samp, kbd, tt) { font-size: 0.95em; line-height: 0; }
+section > h1 { font-size: 27pt; font-weight: 400; line-height: 34pt; letter-spacing: -0.005em; max-width: 140mm; padding-block-start: 5mm; margin-block-end: 11mm; }
+section > h1 .section-number { display: block; font: 400 40pt/44pt var(--display-face); color: var(--accent); }
+section.contents-page > h1, section.front > h1 { padding-block-start: 0; margin-block-end: 5mm; line-height: 38pt; }
+section.part > h1:not(:has(.section-number)) { padding-block-start: 0; margin-block-end: 7mm; line-height: 38pt; }
+h2 { font: 600 13.5pt/19pt var(--label-face); margin-block: 18pt 5pt; }
+h3, h4, h5, h6 { font: 600 10.5pt/15.75pt var(--label-face); margin-block: 18pt 4pt; }
+.section-number { font-variant-numeric: lining-nums tabular-nums; }
+:is(h2, h3, h4, h5, h6) .section-number { margin-inline-end: 0.3em; color: var(--accent); }
+/* A writer gives this class to a heading that should begin a page. */
+.page-break { break-before: page; }
+h2.page-break, h3.page-break, h4.page-break, h5.page-break, h6.page-break { margin-block-start: 0; }
+/* The address of a chapter's page online. */
+p.online { font: 400 9.5pt/14.25pt var(--label-face); white-space: nowrap; margin-block: 0 9mm; }
+section.chapter > h1:has(+ p.online) { margin-block-end: 2.5mm; }
+
+/* Running text. A paragraph never leaves one line alone at the foot or at the top of a page. */
+p { margin: 0; orphans: 2; widows: 2; }
+div.text > p { margin-block-end: var(--step); }
+div.text > p.lead { font: 400 12.5pt/18.75pt var(--head-face); margin-block-end: 18pt; }
+/* The face of large sizes has no bold cut, and a browser would smear one. */
+p.lead strong { font-family: var(--text-face); }
+strong, b { font-weight: 600; }
+em, i { font-style: italic; }
+sup, sub { font-size: 1em; line-height: 0; }
+/* The script for the ODT reads the marks here, since a browser doesn't say which ones it draws by itself. */
+q { quotes: "\201c" "\201d" "\2018" "\2019"; }
+q:lang(de) { quotes: "\201e" "\201c" "\201a" "\2018"; }
+.last-words { white-space: nowrap; }
+/* A browser would move each list in by twice as much, and leave half of the lines' length to a list in a list. */
+ul, ol { margin: 0; padding-inline-start: var(--step-in); }
+div.text > ul, div.text > ol { margin-block: 0 var(--step); }
+li { margin-block-end: 8pt; }
+li > p { margin: 0; }
+li > * + p, li > p + ul, li > p + ol { margin-block-start: 8pt; }
+dd, blockquote { margin: 0 0 0 var(--step-in); }
+div.text > blockquote { margin-block-end: var(--step); }
+blockquote > p + p { margin-block-start: 8pt; }
+li::marker { color: var(--accent); }
+/* The number of a footnote stands above its text, and it must not stay behind at the foot of a page. */
+.footnote, .citation { break-inside: avoid; }
+/* A line that leads to a list stands with it. */
+div.text > p:has(+ ul, + ol) { margin-block-end: 5pt; break-after: avoid; }
+
+/* A link that leads somewhere has the accent and a thin line. The first use of a glossary term is in italics, and its
+   later uses look like the text, though they lead to the note. */
+a { color: var(--accent); text-decoration: underline 0.18mm; text-underline-offset: 0.55mm; }
+a:has(> .std-term) { color: inherit; text-decoration: none; }
+/* The script takes the address off a link that leads to a file of this machine. */
+a:not([href]) { color: inherit; text-decoration: none; }
+.first-use, .first-use .std-term { font-style: italic; }
+.on-page { white-space: nowrap; }
+
+/* The notes on terms. */
+.term-note { float: right; clear: both; width: var(--note); margin: 0.5mm calc(-1 * (var(--note) + var(--gap))) 8.4pt 0; break-inside: avoid; }
+.term-note p { font-family: var(--label-face); font-size: 9.5pt; line-height: 14.25pt; }
+.term-note strong { display: block; }
+
+/* Code. Its lines never break by themselves, except in a block that is too wide for the page. A listing stands between
+   two thin rules, and a third parts the code from what it printed. */
+code, pre, samp, kbd, tt { font-family: var(--code-face); font-size: 9.5pt; }
+code { font-size: 10pt; }
+/* Code within a line never makes that line higher than its neighbours. */
+p code, li code, dd code { overflow-wrap: anywhere; line-height: 0; }
+td code, th code { overflow-wrap: normal; line-height: 0; }
+pre { margin: 0; padding-inline-start: 4mm; white-space: pre; tab-size: 4; line-height: var(--code-line); orphans: 3; widows: 3; }
+.kept { break-inside: avoid; }
+.folded pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The script gives each line of folded code a block of its own, and an arrow before each row on which the line goes on.
+   The arrow is drawn, so a copy of the code doesn't hold it. A single one stays a sharp drawing in the PDF, while the
+   browser would make a pale pixel picture of a repeated one. */
+.code-line { display: block; position: relative; }
+.goes-on {
+    position: absolute; inset-inline-start: -3.6mm; width: 3mm; height: var(--code-line);
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 46'%3E%3Cpath d='M5 8v17h17M16 18l7 7-7 7' fill='none' stroke='%233d3d3d' stroke-width='3'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* A page begins and ends with at least three lines of a listing, as it does where the lines are one block. */
+.code-line:nth-child(-n + 2) { break-after: avoid; }
+.code-line:nth-last-child(-n + 2) { break-before: avoid; }
+/* The number of a line, where the page asks for them. */
+pre .linenos { margin-inline-end: 2ch; color: var(--second-ink); }
+pre .k, pre .kn, pre .kc, pre .kd, pre .kr, pre .ow, pre .nt { font-weight: 700; }
+pre .c, pre .c1, pre .cm, pre .ch, pre .cs, pre .sd { font-style: italic; color: var(--second-ink); }
+div[class*="highlight-"]:not(:where(div.cell div)), div.cell { margin-block: 0 var(--step); border-block: 0.2mm solid var(--rule); padding-block: 1.8mm; }
+/* Inside a list or a box the space around a listing is that between two paragraphs there. */
+:is(li, dd, blockquote, .admonition) > div[class*="highlight-"] { margin-block: 5pt 8pt; }
+.code-block-caption { font-family: var(--label-face); font-size: 9.5pt; line-height: var(--label-line); margin-block-end: 1.4mm; break-after: avoid; }
+div.cell_output { break-before: avoid; border-block-start: 0.2mm solid var(--rule); margin-block-start: 1.8mm; padding-block-start: 1.8mm; }
+.formula { display: block; margin: 5pt 0 5pt 5mm; white-space: nowrap; }
+.formula code { font-size: 9.5pt; }
+
+/* Tables: three rules and no boxes. Digits have one width, so the places of a number stand below each other. */
+table { font-family: var(--label-face); font-size: 9.5pt; line-height: 12.6pt; border-collapse: collapse; margin: 0;
+        font-variant-numeric: lining-nums tabular-nums; max-width: 100%; }
+.table-holder, div.text > table { margin-block: 0 var(--step); }
+table caption { caption-side: top; text-align: start; font-family: var(--label-face); font-size: 9.5pt; line-height: var(--label-line);
+                margin-block-end: 1.4mm; break-after: avoid; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th, td { text-align: start; vertical-align: baseline; padding: var(--row) 1.6mm var(--row) 0; font-weight: 400; }
+table:not(.tight) :is(th, td):not(:last-child) { padding-inline-end: 4mm; }
+th:last-child, td:last-child { padding-inline-end: 0; }
+th > p, td > p { margin: 0; text-align: inherit; }
+thead th { font-weight: 600; vertical-align: bottom; border-block-start: 0.35mm solid var(--ink); border-block-end: 0.2mm solid var(--ink); padding-block: 1mm; }
+thead th code { font-weight: 600; overflow-wrap: normal; }
+tbody tr:first-child > * { padding-block-start: calc(var(--row) + 0.7mm); }
+tbody tr:last-child > * { border-block-end: 0.35mm solid var(--ink); padding-block-end: calc(var(--row) + 0.7mm); }
+td.number, th.number { text-align: end; }
+td.number, td.whole, td code { white-space: nowrap; }
+/* The script marks a table that is wider than its place. Its code and its long values break where the script lets them. */
+table.breaking td.whole, table.breaking td code { white-space: normal; }
+/* Rows that share the value of the first column stand below it, on one page. */
+tr.group > * { font-weight: 600; padding-block-start: 1.6mm; white-space: nowrap; }
+tbody:has(tr.group) tr:not(.group-end) { break-after: avoid; }
+/* A last row of one cell is a note on the table, such as a key to its short forms. It stands below the closing rule. */
+tbody tr:last-child > td[colspan]:only-child { border-block-start: 0.35mm solid var(--ink); border-block-end: 0; padding-block: 1.4mm 0; line-height: var(--label-line); }
+tbody tr:has(+ tr:last-child > td[colspan]:only-child) > * { padding-block-end: calc(var(--row) + 0.7mm); }
+
+/* In a table of many columns each is as wide as its longest value. The script first measures how narrow each column can
+   be, and then shares the space that is left between them. */
+table.tight { width: 100%; }
+table.tight th:not([colspan]), table.tight td { width: 1px; }
+table.tight th:not(:last-child), table.tight td:not(:last-child) { padding-inline-end: 1mm; }
+table.tight td.whole, table.tight thead th:not(.number) { padding-inline-start: 2mm; }
+table.tight.measured { width: min-content !important; }
+table.tight.measured th, table.tight.measured td { padding-inline: 0 !important; }
+table.tight.even { table-layout: fixed; }
+table.tight.even th:not([colspan]), table.tight.even td { width: auto; padding-inline: 0 var(--between) !important; }
+table.tight.even th:last-child, table.tight.even td:last-child { padding-inline-end: 0 !important; }
+/* The widest ones reach into the side margins. The note on such a table begins where the text does. */
+.outset, .outset > table.tight { width: var(--outset); max-width: none; }
+.outset { margin-inline-start: calc(-1 * var(--table-start)); }
+.outset tbody tr:last-child > td[colspan]:only-child { padding-inline-start: var(--table-start) !important; }
+
+/* Pictures. Every label of a drawing is in the face of the page's labels, whatever its file names. */
+div.figure { break-inside: avoid; margin-block: 3pt 12pt; }
+div.figure > svg, div.figure > img, p > svg.drawing, p > img { display: block; }
+/* A large one gets as small as its place, in its own shape. On a page it leaves some room for a heading or a caption. */
+div.text img, div.text svg.drawing { max-width: 100%; height: auto; max-height: calc(var(--page) - 20mm); object-fit: contain; }
+svg text:not([font-family="Iosevka"]) { font-family: var(--label-face); }
+/* A caption has smaller letters, so its lines are shorter. */
+div.caption { font-family: var(--label-face); font-size: 9.5pt; line-height: var(--label-line); margin-block-start: 2mm; }
+div.caption p { max-width: 102mm; }
+.caption-number { font-weight: 600; margin-inline-end: 0.35em; }
+
+/* A box: a note, or a warning of something that can go wrong. Both look alike but for their colour. */
+.admonition { break-inside: avoid; margin-block: 0 var(--step); border-inline: 1.2mm solid var(--note-bar); background: var(--note-ground);
+              padding: 2.4mm calc(var(--box-edge) - 1.2mm); }
+.admonition-title { font: 600 9.5pt/14.25pt var(--label-face); color: var(--note-ink); margin-block-end: 1mm; break-after: avoid; }
+.admonition:is(.attention, .caution, .danger, .error, .warning) { border-color: var(--warning-bar); background: var(--warning-ground); }
+.admonition:is(.attention, .caution, .danger, .error, .warning) > .admonition-title { color: var(--warning-ink); }
+summary { list-style: none; }
+.admonition > * + p { margin-block-start: 8pt; }
+.admonition > .admonition-title + p { margin-block-start: 0; }
+.admonition > :last-child, li > :last-child { margin-block-end: 0; }
+
+/* The reference: a signature under a rule, and its parts below it. What a part is stands beside it. */
+dl { margin: 0; }
+dt { break-after: avoid; }
+dt.sig { font-family: var(--code-face); font-size: 9.5pt; line-height: var(--code-line); overflow-wrap: anywhere;
+         padding-inline-start: 5mm; text-indent: -5mm; border-block-start: 0.35mm solid var(--ink); padding-block-start: 1.4mm; margin-block: 6mm 2.6mm; }
+dt.sig .sig-name { font-weight: 700; }
+dt.sig em { font-style: normal; }
+dt.sig abbr { text-decoration: none; }
+/* It leads to a page with the source, which only a website has. */
+.viewcode-link { display: none; }
+dl.py { margin-block-end: 5mm; }
+dl.py > dd { margin: 0; }
+dl.py > dd > p { margin-block-end: var(--step); }
+dl.py > dd > dl.py { margin-block-start: 4mm; }
+dl.field-list { font-family: var(--label-face); font-size: 9.5pt; line-height: 14.25pt; display: grid; grid-template-columns: 21mm minmax(0, 1fr); row-gap: 6pt; }
+dl.field-list > dt { font-weight: 600; }
+dl.field-list > dt .colon { display: none; }
+dl.field-list > dd { margin: 0; }
+dl.field-list ul { list-style: none; padding: 0; margin: 0; }
+dl.field-list li, dl.field-list > dd > p { padding-inline-start: 5mm; text-indent: -5mm; margin-block-end: 3pt; }
+dl.field-list li strong { font-family: var(--code-face); font-size: 9.5pt; }
+
+/* The contents. The page's number stands near its title, so the eye need not cross the page. A title of one line is a
+   target of 44 pixels, which are 33 pt, and a longer one has the same room above and below. Contents that need a second
+   page go on there with a whole group. */
+nav.contents ul { list-style: none; padding: 0; margin: 0; }
+nav.contents > ul { break-inside: avoid; }
+nav.contents li { break-inside: avoid; margin: 0; }
+nav.contents a { color: inherit; text-decoration: none; }
+p.contents-kind { font: 400 9.5pt/13pt var(--label-face); color: var(--second-ink); margin-block: 26pt 5pt; break-after: avoid; }
+p.contents-kind:first-child { margin-block-start: 0; }
+.contents-line { display: grid; grid-template-columns: 11mm minmax(0, 1fr) 12mm; min-height: 33pt; padding-block: calc((33pt - 1lh) / 2 - 0.2mm); align-items: center; border-block-start: 0.2mm solid var(--faint); }
+.contents-title { grid-column: 2; }
+.contents-line .page-number { grid-column: 3; text-align: end; font-variant-numeric: lining-nums tabular-nums; }
+li.contents-chapter > a { font: 600 12pt/18pt var(--label-face); }
+li.contents-chapter > ul { font-size: 11pt; line-height: 16.5pt; }
+
+/* The glossary and the index use the whole width, in columns. */
+section.part:has(dl.glossary) > div.text, section.part:has(div.index) > div.text { width: var(--block); }
+section.part:has(dl.glossary) > div.text > p { max-width: var(--column); }
+dl.glossary { column-count: 2; column-gap: 10mm; font: 400 9.5pt/14.25pt var(--label-face); }
+dl.glossary > dt { font-weight: 600; margin-block-start: 8pt; }
+dl.glossary > dt:first-child { margin-block-start: 0; }
+dl.glossary > dd { margin: 0; break-inside: avoid; }
+dl.glossary code { font-size: 9.5pt; }
+div.index { column-count: 3; column-gap: 8mm; font: 400 9.5pt/14.25pt var(--label-face); font-variant-numeric: lining-nums; }
+.index-start { break-inside: avoid; }
+.index-head { font: 400 15pt/20pt var(--head-face); color: var(--accent); margin-block: 10pt 2pt; }
+.index-letter:first-child .index-head { margin-block-start: 0; }
+.index-entry { padding-inline-start: 5mm; text-indent: -5mm; }
+.index a { color: inherit; text-decoration: none; }
+.index a.index-main { font-weight: 600; }
+
+/* The covers. The title page is the front one. */
+header.title-page, footer.back-cover { position: relative; width: 210mm; height: 296.8mm; margin-inline-start: calc(-1 * var(--inset-start)); overflow: hidden; }
+header.title-page { page: title; }
+footer.back-cover { page: back; break-before: page; }
+@media screen { header.title-page, footer.back-cover { margin-inline-start: -18mm; } }
+header.title-page h1 { font: 400 46pt/50pt var(--display-face); letter-spacing: -0.01em; }
+header.title-page .subtitle { font: 400 17pt/25.5pt var(--head-face); width: 118mm; margin-block-start: 5mm; color: var(--second-ink); }
+.edition, .cover-address { font: 400 9.5pt/14.25pt var(--label-face); }
+.edition span, .cover-address span { display: block; }
+.cover-address a { color: inherit; text-decoration: none; }
+.cover-picture, .cover-words, .cover-foot { position: absolute; left: 22mm; }
+.cover-picture svg { display: block; }
+.cover-foot { width: 166mm; bottom: 27mm; height: 0; display: grid; grid-template-columns: 46.7mm minmax(0, 1fr); }
+.back-name { grid-column: 1 / -1; font: 400 17pt/24pt var(--head-face); }
+/* A cover with a drawing: the title is read first, the drawing fills the page, and a thick rule closes it. The drawing
+   stands at the same place on both covers. The rule ends at the margins, because a printer leaves the edge white. */
+.cover-drawn .cover-words { top: 24mm; }
+.cover-drawn .cover-picture { left: 12mm; top: 72mm; }
+.cover-drawn .cover-foot { border-block-start: 2.4mm solid var(--accent); padding-block-start: 3.4mm; }
+/* A cover without a drawing: the title stands in the upper half, and a band holds what the thick rule closes. */
+.cover-band .cover-words { top: 96mm; }
+.cover-band .cover-foot { height: 24mm; bottom: 20mm; align-items: center; padding-inline: 6mm; background: var(--accent); color: var(--paper); }
+
+/* The page of rights and facts stands low, as the back of a title page does. */
+.rights { page: rights; break-before: page; height: 238mm; display: flex; flex-direction: column; justify-content: flex-end; font: 400 9.5pt/14.25pt var(--label-face); }
+.rights-facts { width: var(--column); }
+.rights p { margin-block-end: 7pt; }
+.rights p.rights-name { font-weight: 600; margin-block: 14pt 2pt; }
+.rights p:last-child { margin-block-end: 0; }
+.rights-online { display: flex; align-items: center; gap: 5mm; margin-inline-start: -3.4mm; margin-block-end: 2mm; }
+.rights-online p { margin: 0; }
+.rights .rights-online p.rights-name { margin: 0; }
+.rights-online svg { flex: none; }
+
+/* A bound book: on a left page the notes and whatever is wider than the text hang out to the other side. */
+.term-note.on-left { float: left; margin-inline: calc(-1 * (var(--note) + var(--gap))) 0; }
+/* The pages of a table of many columns shift as a whole, with the heading right above it. */
+.wide.on-left:not(.outset, :has(+ .outset)) { margin-inline-start: calc(-1 * (var(--note) + var(--gap))); }
+.wide.on-left:not(.outset) > div.caption { margin-inline-start: calc(var(--note) + var(--gap)); }
+/* Its blank pages, and the last page of a draft, from which the build reads where everything stands. */
+.empty { page: empty; break-before: page; height: 1mm; }
+.places { page: empty; break-before: page; font-size: 2pt; line-height: 1; }
+
+/* A report: no covers and no page for the contents alone. Its title stands above the text. */
+header.title-block { width: var(--column); margin-block-end: 10mm; }
+header.title-block h1 { font-size: 27pt; font-weight: 400; line-height: 34pt; letter-spacing: -0.005em; }
+header.title-block .subtitle { font: 400 12.5pt/18.75pt var(--head-face); color: var(--second-ink); margin-block-start: 1.5mm; }
+header.title-block .edition { margin-block-start: 3mm; }
+body.report section > h1 { font: 600 16pt/22pt var(--label-face); padding: 0; margin-block: 22pt 6pt; }
+body.report section > h1 .section-number { display: inline; font: inherit; margin-inline-end: 0.3em; }
+body.report section.contents-page { margin-block-end: 10mm; }

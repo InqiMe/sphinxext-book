@@ -1,0 +1,32 @@
+name: Bug
+description: A build stops, or a PDF or an ODT looks wrong.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version of sphinxext-book
+    validations:
+      required: true
+  - type: input
+    id: programs
+    attributes:
+      label: System and browser
+      description: For example, Debian 13 with Chromium 156. For an ODT, please add the version of LibreOffice.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Page and settings
+      description: The smallest page that shows it, and the lines of conf.py that begin with "book_". Issues are public, so leave out anything you wouldn't publish.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: message
+    attributes:
+      label: What happened
+      description: What the build printed. If it printed nothing wrong, say what you see in the file and what you expected.
+    validations:
+      required: true

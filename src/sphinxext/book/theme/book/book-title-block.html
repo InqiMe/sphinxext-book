@@ -1,0 +1,11 @@
+{#- The title block on the first page of a report. -#}
+<header class="title-block" id="{{ book.anchor }}">
+<h1>{{ book.title_marks }}{{ book.title|e }}</h1>
+{%- if book.subtitle %}
+<p class="subtitle">{{ book.subtitle|e }}</p>
+{%- endif %}
+<p class="edition">
+{%- if book.release %}<span>{{ book.words.version }} {{ book.release|e }}</span>{% endif -%}
+<span>{{ book.date|e }}</span>
+</p>
+</header>

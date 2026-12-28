@@ -1,0 +1,26 @@
+{#- The page of rights and facts, on the back of the title page. It holds the project's own data under fixed names, and no
+sentence of the extension. The licence's words are those of its file. -#}
+<div class="rights">
+{%- if book.online %}
+<div class="rights-online">
+{{ book.rights.code }}
+<div>
+<p class="rights-name">{{ book.words.website }}</p>
+<p><a href="{{ book.online|e }}">{{ book.online|e }}</a></p>
+</div>
+</div>
+{%- endif %}
+<div class="rights-facts">
+<p class="rights-name">{{ book.words.edition }}</p>
+<p>{{ book.title|e }}{% if book.release %} {{ book.release|e }}{% endif %}, {{ book.date|e }}</p>
+<p class="rights-name">{{ book.words.citation }}</p>
+<p>{{ book.author|e }}: {{ book.title|e }}. {{ book.subtitle|e }} {% if book.release %}{{ book.words.version }} {{ book.release|e }}, {% endif %}{{ book.date|e }}{% if book.online %}, <a href="{{ book.online|e }}">{{ book.online|e }}</a>{% endif %}</p>
+<p class="rights-name">{{ book.rights.licence|e }}</p>
+{%- if book.rights.line %}
+<p>{{ book.rights.line|e }}</p>
+{%- endif %}
+{%- for paragraph in book.rights.paragraphs %}
+<p class="licence">{{ paragraph|e }}</p>
+{%- endfor %}
+</div>
+</div>

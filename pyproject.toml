@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sphinxext-book"
+dynamic = ["version"]
+description = "Print your Sphinx pages as a book or a report, in PDF and ODT, without LaTeX"
+readme = "README.md"
+requires-python = ">=3.13"
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "src/sphinxext/book/fonts/*-LICENSE.md"]
+authors = [{name = "Inqi", email = "me@inqi.me"}]
+dependencies = [
+    "babel>=2.13",
+    "fonttools>=4.69",
+    "pdfplumber>=0.11.11",
+    "pypdf>=7.4",
+    "sphinx>=9.2,<10",
+]
+keywords = ["sphinx", "pdf", "odt", "book", "report", "print"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: Sphinx",
+    "Framework :: Sphinx :: Extension",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Documentation :: Sphinx",
+]
+
+[project.urls]
+Homepage = "https://github.com/InqiMe/sphinxext-book"
+Documentation = "https://github.com/InqiMe/sphinxext-book/tree/main/docs"
+Changelog = "https://github.com/InqiMe/sphinxext-book/blob/main/CHANGELOG.md"
+Issues = "https://github.com/InqiMe/sphinxext-book/issues"
+
+[project.optional-dependencies]
+markdown = ["myst-parser>=5.2"]
+scan-code = ["segno>=1.6"]
+
+[project.scripts]
+sphinxext-book = "sphinxext.book.command:main"
+
+[dependency-groups]
+dev = ["myst-parser==5.2.1", "pytest==9.2.0", "pyyaml==6.0.5", "ruff==0.17.5", "segno==1.6.6"]
+
+[tool.hatch.version]
+path = "src/sphinxext/book/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sphinxext"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "UP", "W"]
+ignore = ["E501"]

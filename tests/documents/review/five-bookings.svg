@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="118mm" height="53.0mm" viewBox="0 0 118 53.0" role="img" font-size="3.36" fill="#000000">
+<rect x="53.0" y="8.0" width="31.0" height="44.0" fill="#c9c9c9"/>
+<line x1="22.0" x2="22.0" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="22.0" y="5.6" text-anchor="middle">8</text>
+<line x1="37.5" x2="37.5" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="37.5" y="5.6" text-anchor="middle">9</text>
+<line x1="53.0" x2="53.0" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="53.0" y="5.6" text-anchor="middle">10</text>
+<line x1="68.5" x2="68.5" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="68.5" y="5.6" text-anchor="middle">11</text>
+<line x1="84.0" x2="84.0" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="84.0" y="5.6" text-anchor="middle">12</text>
+<line x1="99.5" x2="99.5" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="99.5" y="5.6" text-anchor="middle">13</text>
+<line x1="115.0" x2="115.0" y1="8.0" y2="52.0" stroke="#767676" stroke-width="0.15"/><text x="115.0" y="5.6" text-anchor="middle">14</text>
+<text x="0" y="5.6">o’clock</text>
+<text x="0" y="15.4">booking 1</text>
+<rect x="68.5" y="11.0" width="31.0" height="6.2" fill="#ffffff" stroke="#000000" stroke-width="0.4"/>
+<text x="84.0" y="15.4" text-anchor="middle">hall</text>
+<text x="0" y="23.8">booking 2</text>
+<rect x="37.5" y="19.4" width="31.0" height="6.2" fill="#ffffff" stroke="#000000" stroke-width="0.4"/>
+<text x="53.0" y="23.8" text-anchor="middle">hall</text>
+<text x="0" y="32.2">booking 3</text>
+<rect x="37.5" y="27.8" width="62.0" height="6.2" fill="#ffffff" stroke="#000000" stroke-width="0.4"/>
+<text x="68.5" y="32.2" text-anchor="middle">hall</text>
+<text x="0" y="40.6">booking 4</text>
+<rect x="84.0" y="36.2" width="31.0" height="6.2" fill="#ffffff" stroke="#000000" stroke-width="0.4"/>
+<text x="99.5" y="40.6" text-anchor="middle">hall</text>
+<text x="0" y="49.0">booking 5</text>
+<rect x="68.5" y="44.6" width="31.0" height="6.2" fill="#ffffff" stroke="#000000" stroke-width="0.4" stroke-dasharray="1.4 0.9"/>
+<text x="84.0" y="49.0" text-anchor="middle">kitchen</text>
+</svg>

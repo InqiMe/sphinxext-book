@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="{{ language or 'en' }}">
+<head>
+<meta charset="utf-8">
+{#- A drawing is part of this page, and it can come from anywhere. The browser opens the page as a file, where a script
+could read other files into the PDF or send something away. So only the script below may run, and only files may load. #}
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data:; font-src file: data:; style-src file: 'unsafe-inline'; script-src 'nonce-{{ book.nonce }}'; base-uri 'none'">
+<title>{{ book.document_title|e }}</title>
+{%- for css in css_files %}
+{{ css_tag(css) }}
+{%- endfor %}
+</head>
+<body class="{{ book.form }}" data-foot="{{ book.foot|e }}">
+{% if book.covers %}{% include "book-title-page.html" %}{% else %}{% include "book-title-block.html" %}{% endif %}
+{{ body }}
+{%- if book.covers %}
+{% include "book-back-cover.html" %}
+{%- endif %}
+<!--places-->
+<script nonce="{{ book.nonce }}">
+{% if book.odt %}{% include "odt.js" %}{% endif %}
+{% include "page.js" %}
+</script>
+</body>
+</html>

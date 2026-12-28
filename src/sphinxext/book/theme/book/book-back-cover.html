@@ -1,0 +1,5 @@
+{#- The back cover, the front cover's counterpart. -#}
+<footer class="back-cover {% if book.front_picture %}cover-drawn{% else %}cover-band{% endif %}" id="back-cover">
+<div class="cover-picture">{{ book.back_picture }}</div>
+<div class="cover-foot"><p class="back-name">{{ book.title|e }}</p></div>
+</footer>
