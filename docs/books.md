@@ -20,12 +20,12 @@ To print other chapters than those of the website, write a second start page, su
 sphinx-build -M book docs docs/_build -D root_doc=book
 ```
 
-Put `orphan: true` at the head of that page, so that the build of your website doesn't ask where it belongs. While Sphinx prints the
+Put `orphan: true` at the top of that page, so that the build of your website doesn't ask where it belongs. While Sphinx prints the
 book, it warns that your usual start page isn't in any toctree. You can ignore that.
 
 ## The parts of a book
 
-A preface, a glossary, an index and a quick reference have places of their own. Name their pages without the ending:
+A preface, a glossary, an index and a quick reference have places of their own. Name their pages without the file extension:
 
 ```python
 book_parts = {
@@ -37,16 +37,16 @@ book_parts = {
 ```
 
 - **The preface** stands before the first chapter and has no number.
-- **The glossary** is printed in two columns behind the last chapter. If you've divided it by subjects, all terms are brought into
+- **The glossary** is printed in two columns after the last chapter. If you've divided it by subjects, all its terms are sorted into
   one alphabet. The first use of each term in a chapter also gets a note in the margin, with the first sentence of its entry.
-- **The index** has no page that you write. Sphinx calls it `genindex`, and that's why this name stands here. It lists every use of
+- **The index** isn't a page that you write. Sphinx makes it and calls it `genindex`, so that's the name you put here. It lists every use of
   a glossary term, the functions and classes that you document, and whatever you mark with Sphinx's `index` directive or role.
-  A mark stands for the first word or picture that's printed behind it.
+  A mark stands for the first word or picture that's printed after it.
 - **The quick reference** is the last page before the back cover, where it's easy to find.
 
 ## Covers
 
-Without a drawing, both covers have a coloured band at the foot. With one, the drawing fills most of the page:
+Without a drawing, both covers have a coloured band at the bottom. With one, the drawing fills most of the page:
 
 ```python
 book_front_picture = "front.svg"

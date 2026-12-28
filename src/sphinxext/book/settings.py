@@ -89,14 +89,14 @@ def _browser_fault(setting):
 
 def _cover_fault(srcdir, name):
     if not name.lower().endswith(".svg"):
-        return f"The file {name} is no SVG file, and a cover takes only such a drawing. Name one, or leave the cover without a picture."
+        return f"The file {name} isn't an SVG file, and a cover only takes SVG. Name one, or leave the cover without a picture."
     return drawings.drawing_fault(srcdir, name)
 
 
 def _licence_fault(path, name):
     named = f"The file {name}, which book_licence_file names,"
     if not path.is_file():
-        return f"{named} isn't there. Mend its name."
+        return f"{named} isn't there. Correct its name."
     try:
         words = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:

@@ -137,13 +137,13 @@ def test_no_value_of_a_page_becomes_a_part_of_the_file(tmp_path):
 OUTSIDE = '<image href="{}"/>'
 BOXED = '<foreignObject width="40" height="40"><p xmlns="http://www.w3.org/1999/xhtml">boxed</p></foreignObject>'
 STOPS = [
-    (f'<p><img alt="A." src="{drawing(OUTSIDE.format("file:///srv/secret.png"))}"></p>', "shows the picture 'file:///srv/secret.png', which lies outside of it"),
-    (f'<p><img alt="B." src="{drawing(OUTSIDE.format(drawing(OUTSIDE.format("inner.png"))))}"></p>', "shows the picture 'inner.png', which lies outside of it"),
-    ('<svg width="40" height="40"><image href="beside.png" width="9" height="9"/></svg>', "shows the picture 'beside.png', which lies outside of it"),
+    (f'<p><img alt="A." src="{drawing(OUTSIDE.format("file:///srv/secret.png"))}"></p>', "shows the picture 'file:///srv/secret.png', which is outside of it"),
+    (f'<p><img alt="B." src="{drawing(OUTSIDE.format(drawing(OUTSIDE.format("inner.png"))))}"></p>', "shows the picture 'inner.png', which is outside of it"),
+    ('<svg width="40" height="40"><image href="beside.png" width="9" height="9"/></svg>', "shows the picture 'beside.png', which is outside of it"),
     (f'<p><img alt="C." src="{drawing(BOXED)}"></p>', "LibreOffice can't draw the words"),
     ('<ol start="-3"><li>minus</li></ol>', "LibreOffice counts no list from -3"),
     ('<ol style="list-style-type: lower-greek"><li>greek</li></ol>', "The ODT has no numbers or signs of the kind 'lower-greek'"),
-    (f'<p><img alt="D." src="{drawing(OUTSIDE.format("data:image/png;base64," + base64.b64encode(RAW.format(OUTSIDE.format("deep.png")).encode()).decode()))}"></p>', "shows the picture 'deep.png', which lies outside of it"),
+    (f'<p><img alt="D." src="{drawing(OUTSIDE.format("data:image/png;base64," + base64.b64encode(RAW.format(OUTSIDE.format("deep.png")).encode()).decode()))}"></p>', "shows the picture 'deep.png', which is outside of it"),
 ]
 
 

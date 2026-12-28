@@ -239,7 +239,7 @@ def assemble(builder):
         if kind not in parts:
             return
         if parts[kind] not in env.found_docs:
-            message = f"book_parts names the page {parts[kind]!r} as the {kind}, and there is no such page. Mend its name, or write it."
+            message = f"book_parts names the page {parts[kind]!r} as the {kind}, and there is no such page. Correct its name, or write the page."
             faults.append(Fault("conf.py", message))
             return
         wrapper, section = inline(parts[kind])
@@ -635,6 +635,6 @@ def warn_of_marks(title):
     for kind, named in ((nodes.footnote_reference, "the mark of a footnote"), (nodes.image, "a picture")):
         if title.next_node(kind) is not None:
             logger.warning(
-                "The title of the document holds %s, so that isn't printed there. Put it into the text.",
+                "The title of the document contains %s, so that isn't printed there. Put it into the text.",
                 named, location=title, type="book", subtype="title",
             )  # fmt: skip

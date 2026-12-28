@@ -16,8 +16,8 @@ shield
 ```
 ````
 
-Beside the first use in each chapter, the margin shows the term and the first sentence of its entry. So let that sentence say what
-the term means, and put everything else behind it.
+Beside the first use in each chapter, the margin shows the term and the first sentence of its entry. So say what the term
+means in that sentence, and put everything else after it.
 
 A short report doesn't have to print its glossary. Put it into a page that begins with `orphan: true`, and only the notes in the
 margin are printed.
@@ -42,9 +42,9 @@ A link to a page that isn't printed keeps its words and loses the link, and the 
 
 ## Code
 
-The longest line decides for its whole listing. If it has up to 67 characters, the listing stands in the column of the text. If it
+The longest line decides how the whole listing is printed. If it has up to 67 characters, the listing stands in the column of the text. If it
 has up to 101, the listing uses the margin too. If it's longer still, the listing goes back into the column, and every line that
-doesn't fit there goes on in the next one, with a small arrow in front that isn't copied along. A listing stays on one page if it
+doesn't fit there continues on the next one, with a small arrow in front that isn't copied along. A listing stays on one page if it
 fits on one.
 
 ## Tables
@@ -63,7 +63,7 @@ Markdown picture:
 
 The caption of a figure also counts as a description. If neither is there, the build stops.
 
-SVG is the best format for drawings. Its words stay sharp and can be found by a search. The build measures how well they stand out
+SVG is the best format for drawings. The words in it stay sharp, and a search finds them. The build measures how well they stand out
 from what's behind them, and it stops at a word that's hard to read.
 
 ## Passages in another language
@@ -92,6 +92,6 @@ Type a word into the search at the top.
 
 ## Formulas
 
-There's nothing in the package that can print them, so the build stops at each one. Put a formula in as a picture with a
+The package can't print them, so the build stops at each one. Put a formula in as a picture with a
 description. If you write `$x^2$` in Markdown and haven't switched on `dollarmath`, Sphinx doesn't see a formula there, and
 the text is printed as it stands.

@@ -331,7 +331,7 @@ class Printer:
             self._write_page()
             found = re.search(r'<html[^>]*\sdata-odt-faults="([^"]*)"', page)
             for one in json.loads(unescape(found.group(1))) if found else []:
-                advice = "Take out raw HTML that stands there. " if one.get("raw") else ""
+                advice = "Take out any raw HTML there. " if one.get("raw") else ""
                 failed = f"The page can't be made ready for the ODT: {one.get('error')}. {advice}{OURS}"
                 faults.append(Fault(one["where"], one.get("message", failed)))
             stop(faults, NO_ODT)
@@ -364,12 +364,12 @@ class Printer:
             message = f"The picture {address} can't be shown. Look whether the file is there and holds a picture."
             if re.match(r"(https?:)?//", address):
                 message = (
-                    f"The picture {address} lies on the web, and the browser prints without a network. "
+                    f"The picture {address} is on the web, and the browser prints without a network. "
                     "Save it beside the page, and name that file."
                 )
             elif any(re.search(rf"""=\s*["']?{re.escape(address)}["'\s>]""", text) for text, _ in self.builder.raw):
                 message = (
-                    f"The picture {address} stands in raw HTML, and Sphinx copies no file for that. "
+                    f"The picture {address} is in raw HTML, and Sphinx doesn't copy files for that. "
                     f"Write it as a picture of the page, in Markdown as ![What it shows]({address})."
                 )
             faults.append(Fault(picture["where"], message))

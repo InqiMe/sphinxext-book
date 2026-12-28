@@ -102,7 +102,7 @@ OURS = "This is a fault of sphinxext-book and not of your pages, so please repor
     [
         (PLANTED.format("_text", None), "Lostwords.", f"The ODT would lose the word 'Lostwords.', behind '1 January 2026'. {OURS}"),
         (PLANTED.format("picture", "''"), "![Lostpicture.](small.png)", f"The ODT would lose the picture that is described as 'Lostpicture.'. {OURS}"),
-        ("", "<pre><div>onerow</div><div>otherrow</div></pre>", "The ODT would lose the word 'onerow', behind '1 January 2026'. Write raw HTML that stands there in another way, or leave out book_odt."),
+        ("", "<pre><div>onerow</div><div>otherrow</div></pre>", "The ODT would lose the word 'onerow', behind '1 January 2026'. Write the raw HTML there in another way, or leave out book_odt."),
         # The raw HTML around a paragraph doesn't make a fault in it one of the page.
         (PLANTED.format("_text", None), "<div>\n\nLostwords.\n\n</div>", f"The ODT would lose the word 'Lostwords.', behind '1 January 2026'. {OURS}"),
     ],

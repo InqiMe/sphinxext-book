@@ -190,7 +190,7 @@ def read_tags(raws, folder):
     for tag in reader.open:
         if tag.name in _HIDING or tag.name == "!--":
             message = (
-                f"The text holds {_shortened(tag.written)}, which hides everything behind it, because it is never closed or "
+                f"The text contains {_shortened(tag.written)}, which hides everything after it, because it is never closed or "
                 "closed too late. Mark it as code, as in "
                 f"`{_shortened(tag.written)}`, or close it within its paragraph."
             )
@@ -202,7 +202,7 @@ def read_tags(raws, folder):
 
 def _heading_message(tag, words):
     if tag.inline:
-        return f"The text holds {tag.written}, which the browser takes for a heading. Mark it as code, as in `{tag.written}`."
+        return f"The text contains {tag.written}, which the browser takes for a heading. Mark it as code, as in `{tag.written}`."
     named = f"The heading {words!r}" if words else "A heading without words"
     written = f"{'#' * int(tag.name[1])} {words or 'Its words'}"
     return f"{named} is written in HTML, so neither the contents nor the bookmarks have it. Write it as `{written}`."
@@ -213,7 +213,7 @@ def warn_of_tags(tags, unknown):
     browser doesn't know."""
     for tag in [tag for tag in tags if tag.silent]:
         logger.warning(
-            "The picture %s has no description, so somebody who can't see it learns nothing of it. Say what it shows in alt, "
+            "The picture %s has no description, so it means nothing to somebody who can't see it. Say what it shows in alt, "
             'or write alt="" where it is decoration alone.',
             _shortened(tag.written), location=_located(tag.where), type="book", subtype="html",
         )  # fmt: skip
@@ -233,12 +233,12 @@ def warn_of_elements(elements):
     for where, tag, address, graphviz in dict.fromkeys((e["where"], e["tag"], e["address"], e["graphviz"]) for e in elements):
         if address:
             logger.warning(
-                "The picture %s in an <svg> isn't shown, because it lies outside of that drawing. Embed it there as data.",
+                "The picture %s in an <svg> isn't shown, because it is outside of that drawing. Embed it there as data.",
                 address, location=_located(where), type="book", subtype="html",
             )  # fmt: skip
             continue
         logger.warning(
-            "The page holds <%s>, and paper can't show it. Put a picture in its place, with a description.%s",
+            "The page contains <%s>, and paper can't show it. Put a picture in its place, with a description.%s",
             tag, ' Graphviz draws one with graphviz_output_format = "png" in conf.py.' if graphviz else "",
             location=_located(where), type="book", subtype="html",
         )  # fmt: skip

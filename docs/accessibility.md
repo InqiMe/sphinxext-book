@@ -13,17 +13,17 @@ The ODT holds the same text with the same descriptions. Its column in the tables
 Neither file has been tried with a screen reader. The PDF is tagged, and it claims no standard such as PDF/UA. A PDF that
 LibreOffice makes from the ODT is tagged too.
 
-Two programs that read the tags, Poppler and pdfplumber, lose the rest of a sentence behind a typographic apostrophe. The
-file opens and closes its marks properly there, so the fault is probably theirs. A screen reader could have the same one.
+Two programs that read the tags, Poppler and pdfplumber, lose the rest of a sentence after a typographic apostrophe. The
+file opens and closes its marks properly there, so the fault is probably theirs. A screen reader could have the same problem.
 
 ## What a writer has to do
 
 - Describe every picture with the option `alt`, or give it a caption in a figure, which then counts as its description. The
   build stops where both are missing. For an `<img>` in raw HTML without `alt` it only warns. Write `alt=""` where such a
   picture is decoration alone.
-- Give words in a drawing at least 4.5:1 against what lies behind them. The build measures that and stops below it, and it
+- Give words in a drawing a contrast of at least 4.5:1 with what lies behind them. The build measures that and stops below it, and it
   warns below 7:1 and under 9.5 pt. It can't measure words in a photo or another pixel picture.
-- Give lines and shapes that carry a meaning at least 3:1, and never let colour alone carry it.
+- Give lines and shapes that carry a meaning a contrast of at least 3:1, and never let colour alone carry it.
 - Mark a passage in another language with a class, such as `language-de` for German:
 
   ````markdown

@@ -77,7 +77,7 @@ def test_a_new_report_leaves_the_files_of_a_folder_alone(tmp_path, command, caps
     assert (tmp_path / "conf.py").is_file()
     assert page.read_bytes() == other.read_bytes() == b"# My own review\r\n\r\nIt is finished.\r\n"
     said = capsys.readouterr().out
-    assert f"{page} was there already and stays as it is." in said
+    assert f"{page} already exists and stays as it is." in said
     assert "Put" not in said
 
 

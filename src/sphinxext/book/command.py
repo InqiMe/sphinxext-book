@@ -24,7 +24,7 @@ def main(arguments=None):
     parser = argparse.ArgumentParser(prog="sphinxext-book", description="Print Sphinx pages as a book or a report.")
     commands = parser.add_subparsers(required=True, metavar="<command>")
     new = commands.add_parser("new", help="start a new report", description="Write the first page and the settings of a new report.")
-    new.add_argument("folder", type=Path, help="the folder of the report, which is made where it isn't there")
+    new.add_argument("folder", type=Path, help="the folder for the report, which is made if it doesn't exist")
     new.add_argument("--language", choices=list(WORDS), default="en", help="the language of the report")
     options = parser.parse_args(arguments)
     try:
@@ -49,7 +49,7 @@ def _write_report(folder, language):
             with (folder / name).open("x", encoding="utf-8") as file:
                 file.write(text)
         except FileExistsError:
-            print(f"{folder / name} was there already and stays as it is.")
+            print(f"{folder / name} already exists and stays as it is.")
         else:
             print(f"{folder / name} is written.")
     settings = folder / "conf.py"

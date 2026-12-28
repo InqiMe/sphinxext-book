@@ -25,8 +25,8 @@ NO_SIGN = "\U00050000"
 FIRST = [
     ("# A page", None),
     ("```{image} words.svg\n```", "The picture words.svg has no description"),
-    ("![A photo.](https://example.org/photo.png)", "The picture https://example.org/photo.png lies on the web"),
-    ('<p><img src="https://example.org/raw.png" alt="Raw."></p>', "The picture https://example.org/raw.png lies on the web"),
+    ("![A photo.](https://example.org/photo.png)", "The picture https://example.org/photo.png is on the web"),
+    ('<p><img src="https://example.org/raw.png" alt="Raw."></p>', "The picture https://example.org/raw.png is on the web"),
     ("```{image} missing.png\n:alt: Nothing.\n```", "The picture missing.png can't be shown"),
     ("```{math}\nx^2\n```", "The formula 'x^2' would be printed as its raw code"),
     ("```{image} outside.svg\n:alt: A drawing.\n```", "The drawing outside.svg shows the picture '../photo.png'"),
@@ -43,9 +43,9 @@ FIRST = [
     ('<svg width="300mm" height="5mm"><rect width="9" height="9"/></svg>', "The picture needs 300 mm"),
     ("```{image} prefixed.svg\n:alt: A drawing.\n```", "The drawing prefixed.svg writes its tags with a prefix"),
     ("```{image} page.svg\n:alt: A drawing.\n```", "The drawing page.svg holds <html> and no drawing"),
-    ('<img src="beside.png" alt="Raw.">', "The picture beside.png stands in raw HTML, and Sphinx copies no file for that"),
+    ('<img src="beside.png" alt="Raw.">', "The picture beside.png is in raw HTML, and Sphinx doesn't copy files for that"),
     ('<h2 align="center">A <b>small</b> tool</h2>', "The heading 'A small tool' is written in HTML, so neither the contents nor the bookmarks have it. Write it as `## A small tool`"),
-    ("Never write <h1> here.", "The text holds <h1>, which the browser takes for a heading. Mark it as code, as in `<h1>`"),
+    ("Never write <h1> here.", "The text contains <h1>, which the browser takes for a heading. Mark it as code, as in `<h1>`"),
     ("```{image} packed.svgz\n:alt: A drawing.\n```", "The drawing packed.svgz shows the picture '../photo.png'"),
     ("```{image} nested.svg\n:alt: A drawing.\n```", "The drawing nested.svg holds another one, which shows the picture '../photo.png'"),
     ("```{toctree}\n:caption: More \U00050001\n\nsecond\nplain\n```", "The sign \U00050001 (U+50001) is in no typeface"),
@@ -129,11 +129,11 @@ def test_all_faults_of_all_pages_are_shown_together(stopped):
         # Each of them hides what stands behind it. The script of the page still runs behind the last two.
         (
             "Words go into a <textarea> on this page.\n\nIt is closed </textarea> too late.",
-            ["index.md:3: The text holds <textarea>, which hides everything behind it"],
+            ["index.md:3: The text contains <textarea>, which hides everything after it"],
         ),
         (
             "Pick <select> or <VIDEO>.\n\nThese words are hidden.",
-            ["index.md:3: The text holds <select>, which hides", "index.md:3: The text holds <VIDEO>, which hides"],
+            ["index.md:3: The text contains <select>, which hides", "index.md:3: The text contains <VIDEO>, which hides"],
         ),
     ],
     ids=["pale-words", "tag-closed-too-late", "open-tags"],
@@ -184,7 +184,7 @@ def test_what_nobody_could_read_stops_the_build(tmp_path, page, messages):
             "/bin/sh",
             'book_form = "book"\nbook_front_picture = "photo.png"\nbook_licence_file = "old.txt"\n',
             [
-                "The file photo.png is no SVG file, and a cover takes only such a drawing",
+                "The file photo.png isn't an SVG file, and a cover only takes SVG",
                 "The file old.txt, which book_licence_file names, isn't written in UTF-8",
             ],
         ),
@@ -295,8 +295,8 @@ WARNINGS = [
         }.items()
         for tag in tags_
     ],
-    *[("html", f"index.md:{line}", f"The page holds <{tag}>, and paper can't show it") for line, tag in ((17, "iframe"), (19, "video"), (25, "script"))],
-    ("html", "index.md:21", "The page holds <object>, and paper can't show it. Put a picture in its place, with a description. Graphviz draws"),
+    *[("html", f"index.md:{line}", f"The page contains <{tag}>, and paper can't show it") for line, tag in ((17, "iframe"), (19, "video"), (25, "script"))],
+    ("html", "index.md:21", "The page contains <object>, and paper can't show it. Put a picture in its place, with a description. Graphviz draws"),
     ("html", "index.md:23", "The picture https://example.org/map.png in an <svg> isn't shown"),
     ("link", "index.md:29", "The link 'the notes' leads to the file ../notes.txt, which doesn't come with the PDF"),
     ("html", "index.md:31", 'The picture <img src="_images/grey.png"> has no description'),

@@ -184,8 +184,8 @@ def test_what_a_title_cannot_show_gives_a_warning(read):
     assert len(signs) == 1
     marks = [line.partition(", so")[0] for line in said if line not in tags + signs]
     assert marks == [
-        "index.md:1: WARNING: The title of the document holds the mark of a footnote",
-        "index.md:1: WARNING: The title of the document holds a picture",
+        "index.md:1: WARNING: The title of the document contains the mark of a footnote",
+        "index.md:1: WARNING: The title of the document contains a picture",
     ][: len({"footnote", "picture"} & set(IN_TITLE[form]))]
 
 

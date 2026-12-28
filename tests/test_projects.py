@@ -253,7 +253,7 @@ def test_a_drawing_runs_no_script_and_reaches_neither_the_network_nor_other_file
     }
     document = print_pages(write_project(tmp_path / "pages", pages), tmp_path / "build", strict=False)
     # The script changes nothing on paper, but the frame leaves an empty box in the drawing.
-    assert re.findall(r"WARNING: The page holds <(\w+)>", document.log) == ["iframe"]
+    assert re.findall(r"WARNING: The page contains <(\w+)>", document.log) == ["iframe"]
     with pdfplumber.open(str(document.pdf)) as pdf:
         words = "".join(page.extract_text() for page in pdf.pages)
         pictures = [picture for page in pdf.pages for picture in page.images]

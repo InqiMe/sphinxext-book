@@ -85,7 +85,7 @@ def settle_signs(tree, folder, others):
         )  # fmt: skip
     for sign, blocks in foreign.items():
         logger.warning(
-            "The sign %s (U+%04X)%s isn't in the typefaces of the book, so it is printed in one of this machine. "
+            "The sign %s (U+%04X)%s isn't in the typefaces of the book, so it is printed in one from this machine. "
             "Another machine may draw it differently. A word in its place looks the same everywhere.",
             sign, ord(sign), _more(blocks), location=blocks[0], type="book", subtype="sign",
         )  # fmt: skip

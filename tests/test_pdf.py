@@ -198,7 +198,7 @@ parts.write_pages = write_one_wrong_page
 """
     done = build(write_project(tmp_path / "review", {**SMALL, "conf.py": change}), tmp_path / "build")
     assert done.returncode == 2
-    assert "index.md:3: The PDF says page 2 for 'The end', which stands on page 1." in done.stderr
+    assert "index.md:3: The PDF says page 2 for 'The end', which is on page 1." in done.stderr
     assert list(tmp_path.rglob("*.pdf")) == []
 
 

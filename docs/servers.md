@@ -1,6 +1,6 @@
 # Printing on a server
 
-A build needs the same things on a server as on your computer: Python, the package, and a browser. It opens no window.
+A build needs the same things on a server as on your computer: Python, the package, and a browser. It doesn't open a window.
 
 ## Which browser prints
 
@@ -13,23 +13,23 @@ book_chromium = "google-chrome"
 
 The browser works without a network. It can't load anything from the web, and scripts in your pages don't run.
 
-Two versions of a browser can break a few lines in different places. If everybody should get the same pages, print them all with the
+Two versions of a browser can break a few lines in different places. If everybody needs to get the same pages, print them all with the
 same browser.
 
 ## In a container
 
-Chromium doesn't start as root unless you switch off its sandbox. Containers often run as root, and the argument for that stands
-behind the command:
+Chromium doesn't start as root unless you switch off its sandbox. Containers often run as root. Put the argument for
+that after the command:
 
 ```bash
 sphinx-build -M book docs docs/_build -D "book_chromium=chromium --no-sandbox"
 ```
 
-Without the sandbox, a harmful page has less in its way. So only print pages like this that you trust.
+Without the sandbox, a harmful page has less in its way, so only print pages like this if you trust them.
 
 ## On GitHub
 
-Google Chrome is on GitHub's Ubuntu machines already. These steps print your docs and keep the PDF with the run:
+GitHub's Ubuntu machines already have Google Chrome. These steps print your docs and keep the PDF with the run:
 
 ```yaml
 - uses: actions/setup-python@v7
@@ -55,5 +55,5 @@ without a screen:
 ## Letters that the typefaces don't have
 
 The package brings its own typefaces for Latin, Greek and Cyrillic letters, though the one for code has no Cyrillic ones. For
-everything else, such as Hebrew or Chinese, the browser takes a typeface of the machine. A server often has very few of them, and the
+everything else, such as Hebrew or Chinese, the browser uses a typeface from the machine. A server often has very few of them, and the
 build stops if none has the sign. On Debian and Ubuntu, `fonts-noto-core` and `fonts-noto-cjk` cover most scripts.

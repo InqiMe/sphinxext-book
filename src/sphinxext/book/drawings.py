@@ -99,11 +99,11 @@ def drawing_fault(folder, name):
     """Return what keeps an SVG file from being printed, or nothing."""
     path = Path(folder) / name
     if not path.is_file():
-        return f"The drawing {name} isn't there. Mend its name, or put the file at that place."
+        return f"The drawing {name} isn't there. Correct its name, or put the file there."
     try:
         root = root_of(path)
     except (ElementTree.ParseError, LookupError, ValueError) as error:
-        return f"The drawing {name} can't be read as XML: {error}. Mend that line, or export the drawing again."
+        return f"The drawing {name} can't be read as XML: {error}. Fix that line, or export the drawing again."
     if _name_of(root) != "svg":
         return f"The drawing {name} holds <{_name_of(root)}> and no drawing. Export it again as an SVG file."
     markup = markup_of(path)
@@ -126,7 +126,7 @@ def _outside_fault(root, named):
                 continue
             held = embedded(address.strip())
             if held is None:
-                return f"{named} shows the picture {address!r}, which lies outside of it and can't be printed. Embed that picture in the drawing."
+                return f"{named} shows the picture {address!r}, which is outside of it and can't be printed. Embed that picture in the drawing."
             # A drawing within the drawing can show pictures of its own.
             fault = data_fault(held[1], f"{named} holds another one, which") if held[0] == SVG or drawing_in(held[1]) is not None else ""
             if fault:
@@ -186,7 +186,7 @@ def _picture_fault(image, folder):
             return fault
     if not image["alt"]:
         return (
-            f"The picture {image['uri']} has no description, so somebody who can't see it learns nothing from it. "
+            f"The picture {image['uri']} has no description, so it means nothing to somebody who can't see it. "
             "Say what it shows in the option alt, or in the caption of a figure."
         )
     return ""

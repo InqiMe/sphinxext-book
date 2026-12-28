@@ -115,7 +115,7 @@ def compare(pdf, expected, page_word):
                 Fault(
                     printed,
                     f"The link {link['words']!r} leads to a place that the PDF doesn't have. "
-                    "Mend the name of its target, or take the link out.",
+                    "Correct the name of its target, or take the link out.",
                 )
             )
             continue
@@ -135,7 +135,7 @@ def compare(pdf, expected, page_word):
         link["used"] = True
         compared[kind] = compared.get(kind, 0) + 1
         if number != link["leads"]:
-            add(entry["where"], f"The PDF says page {number} for {entry['words']!r}, which stands on page {link['leads']}.")
+            add(entry["where"], f"The PDF says page {number} for {entry['words']!r}, which is on page {link['leads']}.")
         elif not all(_squeezed(piece) in text_of(link["leads"]) for piece in entry["pieces"]):
             add(entry["where"], f"The PDF says page {number} for {entry['words']!r}, and these words don't stand there.")
     # A footnote's link is a bare number as well, but nothing printed a page's number for its target.

@@ -5,12 +5,12 @@ collects them and lists each one with its file and line:
 
 ```text
 ERROR: The PDF isn't printed, for 2 reasons:
-index.md:12: The picture station.svg has no description, so somebody who can't see it learns nothing from it. …
+index.md:12: The picture station.svg has no description, so it means nothing to somebody who can't see it. …
 index.md:31: The formula 'x^2' would be printed as its raw code. …
 ```
 
-Two kinds of reasons don't come with the others. A wrong setting is named before anything else is looked at, and pale words in a
-drawing are only found once everything else is mended. So the next build can still find something.
+Two kinds of problems aren't in that list. A wrong setting is reported before anything else is checked, and pale words in a
+drawing are only found once everything else is fixed. So the next build can still find something.
 
 The build then ends with status 2. An older PDF in the same folder stays there, so look at the message before you send a file.
 
@@ -19,7 +19,7 @@ The build then ends with status 2. An older PDF in the same folder stays there, 
 | What it finds | What you can do |
 |---|---|
 | a picture without a description or a caption | Say with `:alt:` what it shows. |
-| a picture that isn't there, or that lies on the web | Mend its name, or put the file beside your page. |
+| a picture that isn't there, or that lies on the web | Correct its name, or put the file beside your page. |
 | a formula | Put it in as a picture with a description. |
 | a table that's too wide, even with its columns close together | Shorten the longest words, or split the table. The message says how many millimetres are missing. |
 | a word in a drawing that hardly stands out from what's behind it | Give it a colour with a contrast of at least 4.5:1. |

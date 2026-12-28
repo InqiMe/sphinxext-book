@@ -1,6 +1,6 @@
-**The air is good until half past nine, and too stale from then on.** Ten minutes with open windows are enough to
-clear it. So nobody has to buy anything yet, but somebody has to open the windows. What to do stands
-[at the end](#what-to-do).
+**The air is fine until half past nine, and then it gets too stale.** Opening the windows for ten minutes is enough to
+clear it. So there's no need to buy anything yet, as long as somebody opens them. [The last section](#what-to-do) says
+what to do.
 
 # Air in the reading room
 
@@ -17,36 +17,35 @@ We measured the {term}`carbon dioxide` in three rooms of Fernhill's library on o
 | entrance | 9 | 620 ppm | never |
 ```
 
-The reading room is the only one that needs a change. Its {term}`fans <fan>` were off all morning, because the switch is
-behind a shelf and nobody knew of it.
+Only the reading room needs a change. Its {term}`fans <fan>` were off all morning, because the switch is behind a shelf
+and nobody knew it was there.
 
 ```{figure} morning.svg
-:alt: A line chart of the reading room from 8 to 13 o'clock. The line climbs from 480 ppm at 8 to 1,490 ppm at 11, and crosses the limit of 1,000 ppm soon after half past nine. At 11 the windows are opened, and by 11.30 it has fallen to 760 ppm. By 13 it is back at 1,240 ppm.
+:alt: A line chart of the reading room from 8:00 to 13:00. The line climbs from 480 ppm at 8:00 to 1,490 ppm at 11:00, and crosses the limit of 1,000 ppm soon after half past nine. At 11:00 the windows are opened, and by 11:30 it has fallen to 760 ppm. By 13:00 it is back at 1,240 ppm.
 
-The reading room on the morning of the measurement. The windows were open from 11 o'clock to ten past.
+The reading room on the morning we measured. The windows were open from 11:00 to 11:10.
 ```
 
 ## How we measured
 
-One sensor stood on a table in the middle of each room, away from the windows and the doors. It wrote down a value every
-minute. We counted the visitors at 11 o'clock, when the library was fullest.
+We put one sensor on a table in the middle of each room, away from the windows and the doors. It recorded a value every
+minute. We counted the visitors at 11:00, when the library was busiest.
 
 ```{note}
-One morning can't stand for a whole winter. With the heating on, the windows stay shut for longer, and the values will be
+One morning doesn't tell you about a whole winter. With the heating on, the windows stay shut for longer, and the values will be
 higher.
 ```
 
 ## What to do
 
-1. **Open all windows of the reading room for ten minutes** at 10, 12, 14 and 16 o'clock. That costs nothing, and it can
-   begin tomorrow.
-2. **Move the shelf in front of the switch**, and let the fans run whenever the library is open.
-3. **Measure again in January.** If the values are still above the limit then, ask for an offer for a ventilation system.
+1. **Open all the windows in the reading room for ten minutes** at 10:00, 12:00, 14:00 and 16:00. It costs nothing, and
+   you can start tomorrow.
+2. **Move the shelf away from the switch**, and let the fans run whenever the library is open.
+3. **Measure again in January.** If the values are still above the limit then, ask for a quote for a ventilation system.
 
 What we left out:
 
-- The rooms on the upper floor were closed on that day.
-- We didn't look at damp or at noise. An open window lets in the noise of the street, so ask the visitors what they think
-  of it.
+- The rooms upstairs were closed that day.
+- We didn't look at damp or noise. Open windows let in street noise, so ask the visitors how they feel about it.
 
-Fernhill, its library and all these values are made up. The report is here to show what sphinxext-book prints.
+Fernhill, its library and all the values are made up. This report only shows what sphinxext-book prints.

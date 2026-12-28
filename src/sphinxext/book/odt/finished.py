@@ -37,7 +37,7 @@ def faults_of(path, book):
     found = {}
     for place in losses(words, [word for word, _ in _words(_of_odt(content))]):
         word, element = page[place]
-        advice = element.advice("Write raw HTML that stands there in another way, or leave out book_odt.")
+        advice = element.advice("Write the raw HTML there in another way, or leave out book_odt.")
         if word == PICTURE:
             described = element.attributes.get("alt")
             named = f"the picture that is described as {described!r}" if described else "a picture"
