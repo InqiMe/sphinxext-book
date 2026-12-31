@@ -1,19 +1,28 @@
 # Changelog
 
-## 0.1.0 (2026-12-28)
+## 0.1.0 (2026-12-31)
 
-The first release. sphinxext-book prints your Sphinx pages as a PDF, with a browser instead of LaTeX.
+The first release. sphinxext-book prints your Sphinx docs as a PDF, as a report or a book, with Chrome, Chromium or Edge instead of
+LaTeX.
 
-- You can print a short report, or a book with covers, a list of contents, a preface, a glossary and an index. A book can also
-  be laid out for printing on both sides and binding.
+**It can't print formulas yet.** The build stops at them and lists each one with its file and line.
+
+**If you've already installed it from GitHub,** your copy has the same number, 0.1.0, so a plain `pip install` leaves it as it is. To
+replace it, run `pip install --force-reinstall --no-deps sphinxext-book` in the same environment. It leaves your other packages alone. If
+a requirements file of yours has the GitHub address in it, write `sphinxext-book==0.1.0` there instead. There's no hurry: only the wording
+of some messages is new, and your pages and settings stay as they are. Later versions have a new number, so
+`pip install --upgrade sphinxext-book` is enough for them.
+
+- A report has no covers, and its chapters follow each other on the same page. A book has covers and a list of contents, begins each
+  chapter on a new page, and can have a preface, a glossary and an index. It can also be laid out for printing on both sides and binding.
 - `sphinxext-book new my-report` writes the first page and the settings of a new report, in English or in German.
-- With `book_odt = True`, you get the same document as an ODT too, and somebody else can go on writing in it with LibreOffice.
-- Where a glossary term is used for the first time, its explanation stands beside it in the margin.
+- Where a chapter uses a term of the glossary for the first time, its explanation stands beside it in the margin.
 - Links to other pages, the contents and the index all give page numbers.
-- If a table is too wide, a picture has no description, or something else would be lost on paper, the build stops and names the
-  file and the line.
-- The PDF is tagged for screen readers, and every heading is a bookmark.
+- The build stops when something would be lost on paper, such as the end of a table that is too wide, and also when a picture has no
+  description. It names the file and the line.
+- With `book_odt = True`, you get the same document as an ODT too, which somebody else can edit in LibreOffice.
+- The PDF is tagged for screen readers, and every heading is a bookmark. Nobody has tried it with a screen reader yet.
 - The typefaces come with the package, so you don't have to install any.
 
-You need Python 3.13 or later, Sphinx 9.2 or later, and Chromium, Google Chrome or Microsoft Edge. An ODT also needs LibreOffice
-Writer. Formulas can't be printed yet, the pages are always A4, and so far everything has only been tried on Linux.
+You need Python 3.13 or later, Sphinx 9.2 or later, below 10, and Chromium, Google Chrome or Microsoft Edge. An ODT also needs
+LibreOffice Writer. The pages are always A4, and so far everything has only been tried on Linux.

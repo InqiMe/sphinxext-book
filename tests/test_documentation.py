@@ -111,9 +111,11 @@ def test_the_pictures_are_light_and_large_enough_to_read():
 
 
 def test_the_first_commands_print_a_report(tmp_path, monkeypatch):
-    """The README's commands run as they stand, apart from the first one, which installs the package."""
+    """The README's commands run as they stand, apart from the first three, which install the package in an environment of its own."""
     [_, block, *_] = re.findall(r"^```(?:bash|python)\n(.*?)^```$", "```bash\n```\n" + README, re.M | re.S)
-    install, new, printing_ = map(shlex.split, block.splitlines())
+    make, activate, install, new, printing_ = map(shlex.split, block.splitlines())
+    assert make == ["python3", "-m", "venv", "venv"]
+    assert activate == [".", "venv/bin/activate"]
     assert install == ["pip", "install", f"{PROJECT['name']}[markdown]"]
     monkeypatch.chdir(tmp_path)
     assert new.pop(0) == PROJECT["name"]
@@ -128,9 +130,11 @@ def test_the_first_commands_print_a_report(tmp_path, monkeypatch):
 
 
 def test_the_documented_requirements_are_those_of_the_package():
-    [(python, lowest, below)] = re.findall(r"You need Python (\S+) or later, Sphinx (\S+) or later, below (\d+), and", PROSE)
+    [python] = re.findall(r"You need Python (\S+) or later, and", PROSE)
     assert PROJECT["requires-python"] == f">={python}"
-    assert f"sphinx>={lowest},<{below}" in PROJECT["dependencies"]
+    [(lowest, major)] = re.findall(r"pip installs Sphinx for you, (\S+) or a later (\d+)\.x\.", PROSE)
+    assert f"sphinx>={lowest},<{int(major) + 1}" in PROJECT["dependencies"]
+    assert re.findall(r"If your Sphinx is older than (\S+), pip replaces it", PROSE) == [lowest]
     extras = set(re.findall(r"pip install \"sphinxext-book\[([^\]]+)\]\"", DOCUMENTATION))
     assert extras == set(PROJECT["optional-dependencies"])
 

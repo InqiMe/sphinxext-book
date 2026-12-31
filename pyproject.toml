@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "sphinxext-book"
 dynamic = ["version"]
-description = "Print your Sphinx pages as a book or a report, in PDF and ODT, without LaTeX"
+description = "Print your Sphinx docs as a PDF, as a report or a book, with Chrome, Chromium or Edge instead of LaTeX. No formulas yet."
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT AND OFL-1.1"
