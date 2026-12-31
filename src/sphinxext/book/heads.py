@@ -7,6 +7,7 @@ them easy to find.
 """
 
 import re
+from dataclasses import dataclass
 
 from pypdf import PdfWriter
 from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, StreamObject, TextStringObject
@@ -23,12 +24,21 @@ _PIXEL = 25.4 / 96
 FULL_WIDTH = ("glossary", "index")
 
 
+@dataclass(frozen=True)
+class PageKind:
+    """The pages of one kind, such as those of a chapter: their name, and the number and the title that their heads show."""
+
+    name: str
+    number: str
+    title: str
+
+
 def _quoted(text):
     """Return a text as a CSS string."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _book_rules(form, plain, strong, nothing, names, name):
+def _book_rules(form, plain, strong, nothing, kinds, foot):
     """Return the CSS rules of a book's pages.
 
     The area that the browser lays out is wider than the text, and the head and the foot stand inside it by their
@@ -37,15 +47,15 @@ def _book_rules(form, plain, strong, nothing, names, name):
     """
     top, right, bottom, left = form.margins
     at_top, at_foot = "vertical-align: bottom; padding-bottom: 9mm;", "vertical-align: top; padding-top: 9mm;"
-    name = _quoted(name)
+    foot = _quoted(foot)
     rules = [f"@page {kind} {{ {nothing} }}" for kind in ("title", "rights", "empty", "back")]
     if not form.bound:
         inside = f"padding-left: {left - OUTSET}mm; padding-right: {right - OUTSET}mm;"
         rules.append(
             f"@page {{ size: A4; margin: {top}mm {OUTSET}mm {bottom}mm; "
-            f"@bottom-left {{ content: {name}; {plain} {at_foot} {inside} }} @bottom-right {{ content: counter(page); {strong} {at_foot} {inside} }} }}"
+            f"@bottom-left {{ content: {foot}; {plain} {at_foot} {inside} }} @bottom-right {{ content: counter(page); {strong} {at_foot} {inside} }} }}"
         )
-        rules += [f"@page {kind} {{ @top-left {{ content: {_named(number, title)}; {plain} {at_top} {inside} }} }}" for kind, number, title in names]
+        rules += [f"@page {kind.name} {{ @top-left {{ content: {_title_of(kind)}; {plain} {at_top} {inside} }} }}" for kind in kinds]
         rules += [f"@page {kind} {{ margin: 0; }}" for kind in ("title", "back")]
         return rules
     # A right page: the area begins so far left that the column stands at the inner margin. A left page mirrors it.
@@ -57,20 +67,20 @@ def _book_rules(form, plain, strong, nothing, names, name):
     rules.append(f"@page :left {{ margin-left: {end}mm; margin-right: {start}mm; }}")
     rules.append(
         f"@page :right {{ @bottom-right {{ content: counter(page); {strong} {at_foot} padding-right: {outer}mm; }} "
-        f"@bottom-left {{ content: {name}; {plain} {at_foot} padding-left: {inner}mm; }} }}"
+        f"@bottom-left {{ content: {foot}; {plain} {at_foot} padding-left: {inner}mm; }} }}"
     )
     rules.append(
         f"@page :left {{ @bottom-left {{ content: counter(page); {strong} {at_foot} padding-left: {outer}mm; }} "
-        f"@bottom-right {{ content: {name}; {plain} {at_foot} padding-right: {inner}mm; }} }}"
+        f"@bottom-right {{ content: {foot}; {plain} {at_foot} padding-right: {inner}mm; }} }}"
     )
-    for kind, number, title in names:
-        words = f"content: {_named(number, title)}; {plain} {at_top}"
-        rules.append(f"@page {kind}:right {{ @top-right {{ {words} padding-right: {outer}mm; }} }}")
-        rules.append(f"@page {kind}:left {{ @top-left {{ {words} padding-left: {outer}mm; }} }}")
+    for kind in kinds:
+        words = f"content: {_title_of(kind)}; {plain} {at_top}"
+        rules.append(f"@page {kind.name}:right {{ @top-right {{ {words} padding-right: {outer}mm; }} }}")
+        rules.append(f"@page {kind.name}:left {{ @top-left {{ {words} padding-left: {outer}mm; }} }}")
         # A table of many columns goes on over left and right pages, so these pages shift for it and not for the text.
         shift = OUTSET - (start + reach - (left - BOUND_TABLE_INSET))
         begin = start + shift
-        shifted = kind if kind in FULL_WIDTH else f"{kind}-table"
+        shifted = kind.name if kind.name in FULL_WIDTH else f"{kind.name}-table"
         rules.append(f"@page {shifted}:right {{ @top-right {{ {words} padding-right: {outer}mm; }} }}")
         rules.append(
             f"@page {shifted}:left {{ margin-left: {begin}mm; margin-right: {PAGE_WIDTH - begin - width}mm; "
@@ -83,21 +93,22 @@ def _book_rules(form, plain, strong, nothing, names, name):
     return rules
 
 
-def page_rules(form, names, name):
+def page_rules(form, kinds, foot):
     """Return the CSS rules of every kind of page.
 
-    `names` holds the kinds of pages with their number and title. `name` is the project's name with its version, which
-    stands at the foot of each page.
+    `kinds` holds the kinds of pages that have a head. `foot` is the project's name with its version, which stands at the foot
+    of each page.
     """
     face = '"Source Sans 3", "Iosevka"'
     plain = f"font: 400 9.5pt/1.3 {face}; color: var(--second-ink);"
     strong = f"font: 600 9.5pt/1.3 {face}; color: var(--ink);"
     nothing = "@top-left { content: none; border: 0; } @top-right { content: none; border: 0; } @bottom-left { content: none; border: 0; } @bottom-right { content: none; border: 0; }"
-    return "\n".join(_book_rules(form, plain, strong, nothing, names, name))
+    return "\n".join(_book_rules(form, plain, strong, nothing, kinds, foot))
 
 
-def _named(number, title):
-    return _quoted(f"{number}\u2003{title}" if number else title)
+def _title_of(kind):
+    """Return the number and the title of a kind of pages as a CSS string."""
+    return _quoted(f"{kind.number}\u2003{kind.title}" if kind.number else kind.title)
 
 
 def _outline_items(outlines):

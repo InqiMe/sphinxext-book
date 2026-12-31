@@ -19,7 +19,7 @@ import pdfplumber
 from pypdf import PdfReader
 
 from sphinxext.book import heads, markup, parts, structure
-from sphinxext.book.faults import NO_ODT, NO_PDF, OURS, Fault, stop
+from sphinxext.book.faults import NO_ODT, NO_PDF, OURS, Fault, Passage, stop
 from sphinxext.book.forms import PAGE_HEIGHT, POINT
 
 # How far text may stand outside the text area and still belong to it, in points. A head and a foot stand further out.
@@ -113,17 +113,70 @@ def _content_bottom(page, area, span):
     return max((thing["bottom"] for thing in things if span[0] - 3 <= thing["x0"] < span[1]), default=0.0)
 
 
+@dataclass(frozen=True)
+class Heading:
+    """A heading that the PDF has as a bookmark: its words, and the name of its section where a page is looked up by it."""
+
+    words: str
+    anchor: str = ""
+
+
+@dataclass(frozen=True)
+class Opening:
+    """A part of a bound book that opens on a page whose number leaves a remainder when it is divided."""
+
+    anchor: str
+    divisor: int
+    remainder: int
+
+
+@dataclass(frozen=True)
+class Note:
+    """A note in the margin, by the names of three targets."""
+
+    anchor: str
+    # The block beside which it stands.
+    block: str
+    # The first of the headings right above it, or the block itself where text stands above.
+    first: str
+
+
+@dataclass
+class Printable:
+    """What the printer has to know of the page that it prints. Every name is that of a target on the page."""
+
+    # The PDF's bookmarks have to be these headings, and the contents take their pages from them.
+    headings: list[Heading]
+    openings: list[Opening]
+    # The name of each part of a book beside its chapters, by its kind, such as "glossary".
+    own_parts: dict[str, str]
+    # The names of the numbered figures, by their labels, such as "Figure 1".
+    floats: dict[str, str]
+    # What has a side of its own on a left page of a bound book.
+    sided: set[str]
+    notes: list[Note]
+    # What the index leads to.
+    places: list[parts.Place]
+    # The signs that the typefaces lack, each with the lines on which it stands.
+    signs: dict[str, list[str]]
+    # The raw HTML of the pages, its tags, and a fault for each tag that hides what stands behind it.
+    raw: list[Passage]
+    tags: list[markup.Tag]
+    open_tags: list[Fault]
+
+
 class Printer:
     """Print one HTML page to a PDF, and keep what the print said about where everything stands.
 
-    The builder says what is on the page: the headings, what may stand on a left page of a bound book, the numbered
-    pictures and the places that the index names.
+    `printable` says what is on the page, and `form` how its pages are laid out. `browser` is the command that prints it, `page` the
+    HTML page, and `pdf` the file to print to.
     """
 
-    def __init__(self, builder, page, pdf):
-        self.builder, self.form, self.page, self.pdf = builder, builder.form, page, pdf
+    def __init__(self, browser, form, printable, page, pdf):
+        self.browser, self.form, self.printable, self.page, self.pdf = browser, form, printable, page, pdf
         self.original = page.read_text(encoding="utf-8")
-        self.headings = builder.headings
+        # These two begin as the page has them. A short report loses its contents, and the index the places that print nothing.
+        self.headings, self.places = printable.headings, printable.places
         # The page of every target, what stands on a left page, and the number of blank pages before a part.
         self.pages, self.left, self.blanks = {}, set(), {}
         # How many blocks each picture lets go first, and the places whose numbers the index prints.
@@ -155,20 +208,20 @@ class Printer:
             before = (self.pages, self.left, self.blanks)
             self.pages, self.heights = _places(self.pdf)
             if self.form.bound:
-                self.left = {name for name in self.builder.sided if self.pages.get(name, 1) % 2 == 0}
+                self.left = {name for name in self.printable.sided if self.pages.get(name, 1) % 2 == 0}
                 self.blanks = self._blank_pages()
             if before != (self.pages, self.left, self.blanks):
                 continue
             late = self._picture_after_gap(settled)
             if late is None:
                 # Each one moves what follows it, so only the first is taken.
-                parted = next((note for note, block, _ in self.builder.notes if self._are_parted(note, block)), None)
+                parted = next((note for note in self.printable.notes if self._are_parted(note)), None)
                 if parted is None:
                     break
-                self.breaks.append(parted)
+                self.breaks.append(parted.anchor)
                 continue
             label, gap = late
-            name = self.builder.floats[label]
+            name = self.printable.floats[label]
             seen = gaps.setdefault(name, {})
             seen[self.moves.get(name, 0)] = gap
             if len(seen) <= MOST_WAITING:
@@ -184,25 +237,25 @@ class Printer:
         if len(marks) != len(self.headings):
             stop([Fault("the pages", f"The PDF has {len(marks)} bookmarks for {len(self.headings)} headings. {OURS}")])
         moved = [
-            title
-            for mark, (title, anchor) in zip(marks, self.headings, strict=True)
-            if anchor and mark.page + (PAGE_HEIGHT / POINT - mark.top < heads.foot_of(self.form)) != self.pages[anchor]
+            heading.words
+            for mark, heading in zip(marks, self.headings, strict=True)
+            if heading.anchor and mark.page + (PAGE_HEIGHT / POINT - mark.top < heads.foot_of(self.form)) != self.pages[heading.anchor]
         ]
         if moved:
             stop([Fault("the pages", f"These headings moved to another page in the last print: {', '.join(moved)}. {OURS}")])
 
-    def _are_parted(self, note, block):
+    def _are_parted(self, note):
         """Say whether a note and its block should begin the next page together, because they stand on two pages now.
 
         A block that stands higher on its page keeps its place, though the last one of its many notes stands on the next
         page. The gap that it would leave is worse.
         """
-        if note in self.breaks or self.pages[note] == self.pages[block]:
+        if note.anchor in self.breaks or self.pages[note.anchor] == self.pages[note.block]:
             return False
         # Chromium counts the height of a target without the margin at the top of the page.
         top, _, bottom, _ = self.form.margins
-        room = self.heights[block] * POINT - top - bottom
-        return self.pages[note] < self.pages[block] or room < FOOT
+        room = self.heights[note.block] * POINT - top - bottom
+        return self.pages[note.anchor] < self.pages[note.block] or room < FOOT
 
     def page_count(self):
         """Return the number of the PDF's pages."""
@@ -217,7 +270,7 @@ class Printer:
 
     def column_area(self, number):
         """Return where the text of a page begins and ends, in points. The glossary and the index use the whole width."""
-        begins = {section["part"]: self.pages[section["ids"][0]] for section in self.builder.own_sections}
+        begins = {part: self.pages[anchor] for part, anchor in self.printable.own_parts.items()}
         full = min((page for part, page in begins.items() if part in heads.FULL_WIDTH), default=number + 1)
         if full <= number < begins.get("quick-reference", number + 1):
             left, _, right, _ = self.form.text_area(number)
@@ -233,7 +286,7 @@ class Printer:
         The browser finds no address at all. The page's own policy lets it load files alone, but doesn't hold where a
         drawing sends the browser to another page.
         """
-        command = [*self.builder.browser, "--headless", "--disable-gpu"]
+        command = [*self.browser, "--headless", "--disable-gpu"]
         command += ["--host-resolver-rules=MAP * ~NOTFOUND", "--font-render-hinting=none"]
         command += ["--virtual-time-budget=10000", *arguments]
         # A renderer is a program of its own. It must not load this process's Python packages in place of its own.
@@ -281,14 +334,14 @@ class Printer:
         page = self._chromium("--dump-dom", self.page.as_uri())
         if "</html>" not in page:
             message = (
-                f"The program {self.builder.browser[0]}, which has to print the pages, didn't give the page back. Name the "
+                f"The program {self.browser[0]}, which has to print the pages, didn't give the page back. Name the "
                 "command of Chromium, Google Chrome or Microsoft Edge in book_chromium."
             )
             return [Fault("conf.py", message)]
         report = re.search(r'data-report="([^"]*)"', page)
         if report is None:
             # The script of the page may lie behind such a tag, and then the browser doesn't see it.
-            return self.builder.open_tags or [
+            return self.printable.open_tags or [
                 Fault(
                     "the pages",
                     "The browser didn't read the page to its end. A drawing or raw HTML can send it elsewhere, for instance "
@@ -296,12 +349,12 @@ class Printer:
                 )
             ]
         report = json.loads(unescape(report.group(1)))
-        markup.warn_of_tags(self.builder.tags, set(report["unknown"]))
+        markup.warn_of_tags(self.printable.tags, set(report["unknown"]))
         markup.warn_of_elements(report["elements"])
         markup.warn_of_links(report["links"])
-        self.builder.places = parts.without_lost_places(self.builder.places, set(report["lost"]))
+        self.places = parts.without_lost_places(self.places, set(report["lost"]))
         return [
-            *self.builder.open_tags,
+            *self.printable.open_tags,
             *self._width_faults(report["wide"]),
             *self._picture_faults(report["pictures"]),
             *self._sign_faults(report["signs"]),
@@ -317,12 +370,12 @@ class Printer:
     def write_odt_page(self, path):
         """Write the page as the ODT needs it: laid out by the browser, with the numbers and the places of the last print."""
         # LibreOffice lets a note hang over the foot of its page. So each one that begins a page in the PDF does so there too.
-        breaks = [note for note, _, first in self.builder.notes if self._from_top(first) * POINT < 1]
+        breaks = [note.anchor for note in self.printable.notes if self._from_top(note.first) * POINT < 1]
         # The page of each note, and how far it stands below the top of its block in points, as if the pages were one.
         places = {}
-        for note, block, _ in self.builder.notes:
-            over = (self.pages[note] - self.pages[block]) * self.form.height / POINT
-            places[note] = self.pages[note], round(over + self._from_top(note) - self._from_top(block), 1)
+        for note in self.printable.notes:
+            over = (self.pages[note.anchor] - self.pages[note.block]) * self.form.height / POINT
+            places[note.anchor] = self.pages[note.anchor], round(over + self._from_top(note.anchor) - self._from_top(note.block), 1)
         faults = []
         # A busy machine can be the cause of a page that came too early, as with a print.
         for _ in range(2):
@@ -367,7 +420,7 @@ class Printer:
                     f"The picture {address} is on the web, and the browser prints without a network. "
                     "Save it beside the page, and name that file."
                 )
-            elif any(re.search(rf"""=\s*["']?{re.escape(address)}["'\s>]""", text) for text, _ in self.builder.raw):
+            elif any(re.search(rf"""=\s*["']?{re.escape(address)}["'\s>]""", passage.words) for passage in self.printable.raw):
                 message = (
                     f"The picture {address} is in raw HTML, and Sphinx doesn't copy files for that. "
                     f"Write it as a picture of the page, in Markdown as ![What it shows]({address})."
@@ -378,7 +431,7 @@ class Printer:
     def _sign_faults(self, signs):
         faults = []
         for sign in signs:
-            for where in dict.fromkeys(self.builder.signs[sign]):
+            for where in dict.fromkeys(self.printable.signs[sign]):
                 message = (
                     f"The sign {sign} (U+{ord(sign):04X}) is in no typeface of the book or of this machine, so an empty box "
                     "would stand there. Write a word in its place, or install a typeface that has it."
@@ -391,7 +444,7 @@ class Printer:
         whole, self.original = self.original, _CONTENTS.sub("", self.original, count=1)
         self._write_page()
         self._print()
-        contents = [heading for heading in self.headings if heading[1] == structure.CONTENTS_ANCHOR]
+        contents = [heading for heading in self.headings if heading.anchor == structure.CONTENTS_ANCHOR]
         title, *others = [heading for heading in self.headings if heading not in contents]
         if self.page_count() < CONTENTS_FROM:
             self.headings = [title, *others]
@@ -416,21 +469,18 @@ class Printer:
                 if following.page_number in openings or gap < GAP:
                     continue
                 label = " ".join(word["text"] for word in following.filter(is_text).extract_words()[:2])
-                if label in self.builder.floats and label not in settled:
+                if label in self.printable.floats and label not in settled:
                     return label, gap
         return None
 
     def _blank_pages(self):
-        """Return how many blank pages go before each part of a bound book, by the part's name.
-
-        A chapter opens on a right page. The quick reference opens on a left one, so that its two pages lie side by
-        side. The back cover is the outside of the last sheet, so its page is a multiple of four.
-        """
+        """Return how many blank pages go before each part of a bound book, by the part's name."""
         blanks, shift, inserted = {}, 0, 0
-        for name, modulus, rest in self.builder.openings:
+        for opening in self.printable.openings:
+            name = opening.anchor
             inserted += self.blanks.get(name, 0)
             page = self.pages[name] - inserted + shift
-            blanks[name] = (rest - page) % modulus
+            blanks[name] = (opening.remainder - page) % opening.divisor
             shift += blanks[name]
         return {name: count for name, count in blanks.items() if count}
 
@@ -441,20 +491,21 @@ class Printer:
         pages in. `more` is another attribute that asks it for something, and `breaks` holds other notes than those of the
         print that begin a new page.
         """
-        builder = self.builder
-        index, self.index_places = parts.index_page(builder.places, self.pages)
+        printable = self.printable
+        index, self.index_places = parts.index_page(self.places, self.pages)
         text = self.original.replace("<!--index-->", index)
         if draft:
-            wanted = parts.wanted_pages(text) | builder.sided | {place.anchor for place in builder.places}
-            wanted |= {name for names in builder.notes for name in names}
-            wanted |= {anchor for _, anchor in self.headings if anchor} | {name for name, _, _ in builder.openings}
+            wanted = parts.wanted_pages(text) | printable.sided | {place.anchor for place in self.places}
+            wanted |= {name for note in printable.notes for name in (note.anchor, note.block, note.first)}
+            wanted |= {heading.anchor for heading in self.headings if heading.anchor}
+            wanted |= {opening.anchor for opening in printable.openings}
             text = text.replace("<!--places-->", parts.list_of_places(wanted))
         text = parts.write_pages(text, self.pages)
         requests = (
             f"data-later='{json.dumps(self.moves)}' data-left='{json.dumps(sorted(self.left))}' "
-            f"data-blank='{json.dumps(self.blanks)}' data-breaks='{json.dumps(self.breaks if breaks is None else breaks)}' data-signs='{json.dumps(sorted(builder.signs))}' "
-            f"data-tags='{escape(json.dumps(sorted({tag.name for tag in builder.tags})))}' "
-            f"data-places='{escape(json.dumps([place.anchor for place in builder.places]))}' {more}"
+            f"data-blank='{json.dumps(self.blanks)}' data-breaks='{json.dumps(self.breaks if breaks is None else breaks)}' data-signs='{json.dumps(sorted(printable.signs))}' "
+            f"data-tags='{escape(json.dumps(sorted({tag.name for tag in printable.tags})))}' "
+            f"data-places='{escape(json.dumps([place.anchor for place in self.places]))}' {more}"
         )
         text = text.replace("</title>", f"{UNFINISHED}</title>", 1).replace("<body ", f'<body data-unfinished="{UNFINISHED}" {requests} ', 1)
         self.page.write_text(text, encoding="utf-8")

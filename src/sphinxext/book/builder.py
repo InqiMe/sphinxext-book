@@ -7,15 +7,17 @@ import tempfile
 from html import escape, unescape
 from pathlib import Path
 
-from docutils import nodes
 from sphinx.builders.singlehtml import SingleFileHTMLBuilder
 from sphinx.util import logging
 from sphinx.util.i18n import format_date
 
-from sphinxext.book import drawings, faults, fitting, heads, markup, numbers, parts, settings, signs, structure, words
+from sphinxext.book import drawings, faults, heads, numbers, parts, settings, signs, structure, words
 from sphinxext.book.faults import Fault
 from sphinxext.book.forms import BOUND_REACH, BOUND_TABLE_INSET, BOX_EDGE, COLUMN, FACES, FONTS, FORMS, OUTSET, STEP
+from sphinxext.book.heads import PageKind
+from sphinxext.book.numbers import Expected
 from sphinxext.book.odt.office import write_odt
+from sphinxext.book.preparing import prepare
 from sphinxext.book.printing import Printer, browser_command
 from sphinxext.book.translator import BookTranslator, drawing_element, mark_element
 
@@ -116,133 +118,23 @@ class BookBuilder(SingleFileHTMLBuilder):
         if not self.form.covers:
             # Chromium begins a new page where the kind of the pages changes, and a report goes on without one.
             return "auto"
-        for chapter in self.chapters:
+        for chapter in self.prepared.chapters:
             if chapter.section is section:
                 return f"chapter-{chapter.number}"
         return section.get("part") or ("contents" if "contents-page" in section["classes"] else "front")
 
     def assemble_doctree(self):
-        config, form = self.config, self.form
-        assembled = structure.assemble(self)
-        tree, front, self.chapters = assembled.tree, assembled.front, assembled.chapters
-        self.front_title = signs.plain(assembled.title)
-        self.introduction = self.words["introduction"] if front is not None else ""
-        contents = structure.contents_section(self.words["contents"])
-        tree.insert(0, contents)
-        notes = structure.term_notes(self.env, self.chapters, front)
-        # The title of a book stands on its cover and no longer in the tree.
-        title = front.next_node(nodes.title) if assembled.cover is None else assembled.cover
-        shown = [part for part in (assembled.cover, tree) if part is not None]
-        self.faults = [
-            *assembled.faults,
-            *drawings.settle_pictures(tree, self.srcdir, config.book_odt),
-            *(fault for part in shown for fault in structure.formula_faults(part, self.srcdir)),
-        ]
-        self.pictures = drawings.pictures_of(tree, self.srcdir)
-        # The signs that the typefaces lack, with their places, and the raw HTML of the pages with its own.
-        covers = [(assembled.title, faults.place(part, self.srcdir)) for part in shown[:-1]]
-        self.signs = signs.settle_signs(tree, self.srcdir, [*covers, *self._own_words(), *assembled.captions])
-        self.raw = [(node.astext(), faults.place(node, self.srcdir)) for node in tree.findall(nodes.raw)]
-        self.tags, self.open_tags, headings = markup.read_tags([node for part in shown for node in part.findall(nodes.raw)], self.srcdir)
-        self.faults += headings
-        self.own_sections = [section for section in tree.findall(nodes.section) if section.get("part")]
-        # A link to the start page means its title, which a report shows in a block of its own. A book whose start page has no
-        # text of its own shows only the list of its chapters.
-        start = structure.CONTENTS_ANCHOR if front is None else structure.TITLE_ANCHOR
-        moved = dict.fromkeys(assembled.names, start) if front is None or not form.covers else {}
-        structure.repair_links(tree, assembled.renamed, moved)
-        self.references = parts.name_pages(tree, notes, self.srcdir, self.words["page"], self.front_title)
-        self.places = []
-        if "index" in config.book_parts:
-            self.places = parts.mark_subjects(self.env, shown, title, assembled.renamed, self.srcdir)
-        self.title_marks = mark_element(title.get("marks"))
-        structure.number(self.env, config, self.words, front, self.chapters)
-        # A report's own text has no title in the contents, so they list its sections. A book's stands there as one part.
-        unnumbered = [
-            section for section in tree.findall(nodes.section) if section is front or section in self.own_sections
-        ]
-        if not form.covers and front is not None:
-            unnumbered = [child for child in front.children if isinstance(child, nodes.section)] + self.own_sections
-        captions = [signs.plain(caption) for caption, _ in assembled.captions]
-        structure.fill_contents(contents, self.chapters, captions, unnumbered)
-        fitting.fit_code(form, tree)
-        fitting.fit_tables(form, tree)
-        fitting.fit_images(self.srcdir, tree)
-        self.floats = {}
-        for figure in tree.findall(nodes.figure):
-            mark = next((node for node in figure.findall(nodes.inline) if "caption-number" in node["classes"]), None)
-            if mark is not None:
-                figure["ids"].append(f"float-{len(self.floats) + 1}")
-                self.floats[mark.astext()] = figure["ids"][-1]
-        # What has a side of its own on a left page of a bound book: the notes, and everything wider than the column.
-        sided = [node for node in tree.findall(nodes.Element) if {"wide", "term-note"} & set(node.get("classes", []))]
-        self.sided = set()
-        for count, node in enumerate(sided, 1):
-            node["ids"].append(f"sided-{count}")
-            self.sided.add(node["ids"][-1])
-        # Each note with the block that it stands beside, and with the first of the headings right above them, by their names.
-        self.notes = []
-        for note in tree.findall(lambda node: isinstance(node, nodes.container) and "term-note" in node["classes"]):
-            block = note.next_node(
-                lambda node: "term-note" not in getattr(node, "attributes", {}).get("classes", []), descend=False, siblings=True
-            )
-            if not block["ids"]:
-                # A second name would be written as an element of its own, and a page could end behind that.
-                block["ids"].append(f"beside-{len(self.notes) + 1}")
-            self.notes.append((note["ids"][0], block["ids"][0], structure.first_above(note) or block["ids"][0]))
-        # The PDF's bookmarks have to be these headings, and the contents take their pages from them.
-        self.headings = [(self.front_title, "")] if form.covers else []
-        # The line of each heading, for a message about its page.
-        self.lines = {}
-        # The words of each heading in the pieces that a check finds on its page.
-        self.pieces = {}
-        for node in tree.findall(lambda node: isinstance(node, (nodes.section, nodes.rubric))):
-            if isinstance(node, nodes.rubric):
-                # One with a level is a heading that belongs to no section.
-                if "heading-level" in node:
-                    # The first level is that of a chapter's title, which has the large letters and a page of its own.
-                    node["heading-level"] = max(node["heading-level"], 2)
-                    self.headings.append((structure.title_words(node), ""))
-                continue
-            title = node.next_node(nodes.title)
-            # The title of the first page stands above the contents, and its section may begin a page later.
-            in_title_block = node is front and not form.covers
-            self.headings.append((structure.title_words(title), "" if in_title_block else node["ids"][0]))
-            self.lines[node["ids"][0]] = faults.place(title, self.srcdir)
-            self.pieces[node["ids"][0]] = structure.title_pieces(title)
-        # What has to open on a page of its own kind in a bound book: its name, and the rest of its page's number when
-        # it is divided by another one.
-        self.openings = [(chapter.section["ids"][0], 2, 1) for chapter in self.chapters]
-        self.openings += [
-            (section["ids"][0], 2, 0) for section in self.own_sections if section["part"] == "quick-reference"
-        ]
-        if form.covers:
-            self.openings.append(("back-cover", 4, 0))
-        return tree
-
-    def _own_words(self):
-        """Return the words of the settings and of the licence that are printed, each with the file and the line of them."""
-        config, path = self.config, self.confdir / "conf.py"
-        # A project can do without the file and set everything on the command line.
-        lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-        names, found = ["project", "release", "today", "book_subtitle"], []
-        if self.form.covers and config.book_licence_file:
-            names.append("author")
-            licence = (self.confdir / config.book_licence_file).read_text(encoding="utf-8")
-            found = [(line, f"{config.book_licence_file}:{number}") for number, line in enumerate(licence.splitlines(), 1)]
-        for name in names:
-            number = next((number for number, line in enumerate(lines, 1) if re.match(rf"{name}\s*=", line)), 1)
-            found.append((config[name], f"conf.py:{number}"))
-        return found
+        self.prepared = prepare(self)
+        return self.prepared.tree
 
     def get_doc_context(self, docname, body, metatags):
         context = super().get_doc_context(docname, body, metatags)
         config, release = self.config, signs.plain(self.config.release)
         context["book"] = {
-            "title": self.front_title,
-            "title_marks": self.title_marks,
+            "title": self.prepared.title,
+            "title_marks": mark_element(self.prepared.title_marks),
             "anchor": structure.TITLE_ANCHOR,
-            "document_title": " ".join(filter(None, [self.front_title, release])),
+            "document_title": " ".join(filter(None, [self.prepared.title, release])),
             "subtitle": signs.plain(config.book_subtitle),
             "author": signs.plain(config.author),
             "release": release,
@@ -284,7 +176,7 @@ class BookBuilder(SingleFileHTMLBuilder):
 
     def chapter_address(self, section):
         """Return the line that leads from a chapter to its page online, or nothing without an address."""
-        for chapter in self.chapters:
+        for chapter in self.prepared.chapters:
             if chapter.section is section:
                 address = escape(parts.online_address(self.config.html_baseurl, chapter.docname))
                 # The words take the place of an address that is too long for a line.
@@ -308,18 +200,18 @@ class BookBuilder(SingleFileHTMLBuilder):
         # The PDF gets its place only after its checks, so a wrong one never lies there. The folder is one of the build's
         # own, because a browser that is installed as a snap has a temporary folder of the system for itself alone.
         with tempfile.TemporaryDirectory(prefix="print-", dir=self.outdir) as folder:
-            printer = Printer(self, page, Path(folder) / "printed.pdf")
-            faults.stop([*self.faults, *printer.layout_faults()])
+            printer = Printer(self.browser, self.form, self.prepared.printable, page, Path(folder) / "printed.pdf")
+            faults.stop([*self.prepared.faults, *printer.layout_faults()])
             printer.print_settled()
             finished = Path(folder) / "finished" / f"{self.project.replace('/', '-')}.pdf"
             finished.parent.mkdir()
-            headings = [heading for heading, _ in printer.headings]
+            headings = [heading.words for heading in printer.headings]
             descriptions = self._index_descriptions(printer)
             heads.finish(printer.pdf, finished, self.form, printer.opening_pages(), headings, descriptions)
             lines, wrong = numbers.compare(finished, self._expected_numbers(printer), self.words["page"])
             for line in lines:
                 logger.info(line)
-            faults.stop([*wrong, *drawings.hard_words(finished, self.pictures)])
+            faults.stop([*wrong, *drawings.hard_words(finished, self.prepared.pictures)])
             finished.replace(self.outdir / finished.name)
             # The ODT comes last, so that nothing that goes wrong with it costs the PDF.
             odt = finished.with_suffix(".odt")
@@ -342,10 +234,10 @@ class BookBuilder(SingleFileHTMLBuilder):
 
     def _index_descriptions(self, printer):
         """Return the words that say where each number of the index leads, by the number's page and its target."""
-        if not self.places:
+        if not printer.places:
             return {}
         first = printer.pages["book-index"]
-        begins = [printer.pages[section["ids"][0]] for section in self.own_sections]
+        begins = [printer.pages[section["ids"][0]] for section in self.prepared.own_sections]
         after = min((page for page in begins if page > first), default=printer.page_count() + 1)
         return {
             (page, numbers.destination(place.anchor)): f"{place.entry}, {self.words['page']} {printer.pages[place.anchor]}"
@@ -355,18 +247,16 @@ class BookBuilder(SingleFileHTMLBuilder):
 
     def _expected_numbers(self, printer):
         """Return every place whose page the book prints: in the contents, in a reference and in the index."""
-        titles = {anchor: heading for heading, anchor in printer.headings}
+        titles = self.prepared.titles
+        headings = {heading.anchor: heading.words for heading in printer.headings}
         text = printer.page.read_text(encoding="utf-8")
         listed = [unescape(name) for name in re.findall(r'<span class="page-number" data-page-of="([^"]*)">', text)]
-        contents = [
-            {"anchor": anchor, "words": titles[anchor], "pieces": self.pieces[anchor], "kind": "contents", "where": self.lines[anchor]}
-            for anchor in listed
+        contents = [Expected("contents", name, headings[name], titles[name].pieces, titles[name].where) for name in listed]
+        references = [
+            Expected("reference", one.anchor, one.words, titles[one.section].pieces if one.section in titles else [one.words], one.where)
+            for one in self.prepared.references
         ]
-        index = [
-            {"anchor": place.anchor, "words": place.entry, "pieces": place.pieces, "kind": "index", "where": place.where}
-            for place in printer.index_places
-        ]
-        references = [{**one, "pieces": self.pieces.get(one["heading"], [one["words"]])} for one in self.references]
+        index = [Expected("index", place.anchor, place.entry, place.pieces, place.where) for place in printer.index_places]
         return [*contents, *references, *index]
 
     def _build_stylesheet(self):
@@ -385,11 +275,12 @@ class BookBuilder(SingleFileHTMLBuilder):
             f"--inset-start: {start:g}mm; --table-start: {table:g}mm; --page: {form.height:g}mm; "
             f"--step-in: {STEP:g}mm; --box-edge: {BOX_EDGE:g}mm; }}"
         )
-        names = []
+        kinds = []
         if form.covers:
-            names = [("front", "", self.introduction), ("contents", "", self.words["contents"])]
-            opened = [(f"chapter-{chapter.number}", chapter.section) for chapter in self.chapters]
-            opened += [(section["part"], section) for section in self.own_sections]
-            names += [(kind, section.get("number", ""), structure.plain_title(section)) for kind, section in opened]
-        rules.append(heads.page_rules(form, names, self._foot()))
+            introduction = self.words["introduction"] if self.prepared.has_introduction else ""
+            kinds = [PageKind("front", "", introduction), PageKind("contents", "", self.words["contents"])]
+            opened = [(f"chapter-{chapter.number}", chapter.section) for chapter in self.prepared.chapters]
+            opened += [(section["part"], section) for section in self.prepared.own_sections]
+            kinds += [PageKind(name, section.get("number", ""), structure.plain_title(section)) for name, section in opened]
+        rules.append(heads.page_rules(form, kinds, self._foot()))
         return "\n".join(rules) + "\n"

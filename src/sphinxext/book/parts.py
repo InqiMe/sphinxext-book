@@ -47,6 +47,19 @@ class Place:
     documented: bool = False
 
 
+@dataclass(frozen=True)
+class Reference:
+    """A reference that names the page of its target."""
+
+    anchor: str
+    # What stands at the target: the title of a section, or the term of a note.
+    words: str
+    # The file and the line of the reference.
+    where: str
+    # The first name of the section to which it leads, or None where it leads to the title of a report.
+    section: str | None
+
+
 def _page_of(anchor):
     return f'<span class="page-of" data-page-of="{escape(anchor)}"></span>'
 
@@ -54,9 +67,9 @@ def _page_of(anchor):
 def name_pages(tree, notes, folder, page, title):
     """Let every reference to another part of the book name its page, and return each with what stands at its target.
 
-    `heading` is the first name of the section to which a reference leads. A reference inside the glossary leads to the note
-    beside the text that explains the term, where the book has one, and not to the first page of the chapter. A term within
-    the text gets no page, since its note stands beside it. A name whose page the book doesn't hold gets no number.
+    A reference inside the glossary leads to the note beside the text that explains the term, where the book has one, and not to
+    the first page of the chapter. A term within the text gets no page, since its note stands beside it. A name whose page the
+    book doesn't hold gets no number.
 
     `title` is that of the whole report, which stands in no section.
     """
@@ -79,10 +92,10 @@ def name_pages(tree, notes, folder, page, title):
         if item is not None and nearest(item, addnodes.glossary) is not None:
             for label in item.next_node(nodes.term)["ids"]:
                 if label in notes:
-                    anchor, words = notes[label]
+                    anchor, words = notes[label].anchor, notes[label].term
                     reference["refuri"] = "#" + anchor
         reference += nodes.raw("", f'<span class="on-page"> ({page} {_page_of(anchor)})</span>', format="html")
-        found.append({"anchor": anchor, "words": words, "kind": "reference", "where": faults.place(reference, folder), "heading": headings.get(anchor)})
+        found.append(Reference(anchor, words, faults.place(reference, folder), headings.get(anchor)))
     return found
 
 

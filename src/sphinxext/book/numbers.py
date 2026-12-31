@@ -6,6 +6,7 @@ that stand on that page.
 
 import itertools
 import re
+from dataclasses import dataclass
 from urllib.parse import quote
 
 import pdfplumber
@@ -15,6 +16,21 @@ from sphinxext.book.faults import OURS, Fault
 from sphinxext.book.heads import tag_of
 
 _NUMBER = re.compile(r"(?:^|\s)(\d+)\s?\)?$")
+
+
+@dataclass(frozen=True)
+class Expected:
+    """A target whose page the book prints a number for."""
+
+    # Where the number stands: in the "contents", in a "reference" or in the "index".
+    kind: str
+    anchor: str
+    # What the number belongs to, as a message names it.
+    words: str
+    # What the page of the target has to hold. A mark of the index has none, since its name lies on what is printed there.
+    pieces: list[str]
+    # The file and the line that a message names.
+    where: str
 
 
 def destination(anchor):
@@ -85,9 +101,7 @@ def _squeezed(text):
 def compare(pdf, expected, page_word):
     """Return the report on the printed numbers, and the faults.
 
-    `expected` lists what the builder printed a number for: the target's name, its words and the pieces in which the page has
-    them, the kind of the reference and where the pages hold it. A mark of the index has no pieces, since its name lies on what is
-    printed there. Every one of them has to be found among the PDF's links.
+    `expected` lists what the builder printed a number for. Every one of them has to be found among the PDF's links.
     """
     faults = []
 
@@ -125,19 +139,19 @@ def compare(pdf, expected, page_word):
 
     compared, numbered = {}, set()
     for entry in expected:
-        name, kind = destination(entry["anchor"]), entry["kind"]
+        name, kind = destination(entry.anchor), entry.kind
         numbered.add(name)
         candidates = [pair for pair in found.get(name, []) if not pair[1].get("used") and _kind_fits(kind, pair[1], page_word)]
         if not candidates:
-            add(entry["where"], f"The PDF says no page for {entry['words']!r} in its {kind}.")
+            add(entry.where, f"The PDF says no page for {entry.words!r} in its {kind}.")
             continue
         number, link = candidates[0]
         link["used"] = True
         compared[kind] = compared.get(kind, 0) + 1
         if number != link["leads"]:
-            add(entry["where"], f"The PDF says page {number} for {entry['words']!r}, which is on page {link['leads']}.")
-        elif not all(_squeezed(piece) in text_of(link["leads"]) for piece in entry["pieces"]):
-            add(entry["where"], f"The PDF says page {number} for {entry['words']!r}, and these words don't stand there.")
+            add(entry.where, f"The PDF says page {number} for {entry.words!r}, which is on page {link['leads']}.")
+        elif not all(_squeezed(piece) in text_of(link["leads"]) for piece in entry.pieces):
+            add(entry.where, f"The PDF says page {number} for {entry.words!r}, and these words don't stand there.")
     # A footnote's link is a bare number as well, but nothing printed a page's number for its target.
     unused = [
         link

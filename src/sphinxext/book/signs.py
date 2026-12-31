@@ -76,8 +76,8 @@ def settle_signs(tree, folder, others):
             if isinstance(block, nodes.literal_block) and block.rawsource == words:
                 block.rawsource = plain(words)
             block.replace(text, nodes.Text(plain(words)))
-    for words, where in others:
-        look(words, all_, where)
+    for passage in others:
+        look(passage.words, all_, passage.where)
     for sign, blocks in replaced.items():
         logger.warning(
             "The sign %s (U+%04X)%s is printed as %s, because the typefaces of the book don't have it.",

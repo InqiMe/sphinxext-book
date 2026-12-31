@@ -25,6 +25,14 @@ class Fault:
     message: str
 
 
+@dataclass(frozen=True)
+class Passage:
+    """Some words that are printed, with their place, such as "index.md:12"."""
+
+    words: str
+    where: str
+
+
 def place(node, folder):
     """Return the file and the line of a node, such as "index.md:12". A file inside of the folder is named from there."""
     around = node

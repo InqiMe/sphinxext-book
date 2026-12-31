@@ -15,7 +15,7 @@ from sphinx.ext.todo import todo_node
 from sphinx.util import logging
 from sphinx.util.nodes import process_only_nodes
 
-from sphinxext.book.faults import Fault, place
+from sphinxext.book.faults import Fault, Passage, place
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +50,9 @@ def _toctrees(config, env, root):
     for toctree in root.findall(addnodes.toctree):
         names = [name for name in map(str, toctree["includefiles"]) if name in env.found_docs]
         chapters = [name for name in dict.fromkeys(names) if name not in seen]
-        groups.append(((toctree["caption"] or "", place(toctree, env.srcdir)), chapters))
+        groups.append((Passage(toctree["caption"] or "", place(toctree, env.srcdir)), chapters))
         seen.update(names)
-    return groups or [(("", ""), [])]
+    return groups or [(Passage("", ""), [])]
 
 
 def _take_toctrees(document):
@@ -150,11 +150,11 @@ class Assembled:
     names: list[str]
     chapters: list[Chapter]
     # The captions of the root document's toctrees, each with its file and line.
-    captions: list[tuple[str, str]]
+    captions: list[Passage]
     # The root document's section, or None where it holds no text for the book.
     front: nodes.section | None
-    # The title that a book has on its cover, which stands in the tree no longer, or None for a report.
-    cover: nodes.title | None
+    # The title of the document with all that stands in it. A book has it on its cover, so its tree holds it no longer.
+    heading: nodes.title
     # The new names of targets, by their document and their old name.
     renamed: dict
     faults: list[Fault]
@@ -284,8 +284,17 @@ def assemble(builder):
         tree.remove(front)
         front = None
     warn_of_marks(heading)
-    captions = [caption for caption, _ in toctrees]
-    return Assembled(tree, _without_number(heading), names, chapters, captions, front, heading if form.covers else None, renamed, faults)
+    return Assembled(
+        tree=tree,
+        title=_without_number(heading),
+        names=names,
+        chapters=chapters,
+        captions=[caption for caption, _ in toctrees],
+        front=front,
+        heading=heading,
+        renamed=renamed,
+        faults=faults,
+    )
 
 
 def _one_alphabet(section):
@@ -336,13 +345,21 @@ def _distinct_names(document, docname, taken, renamed):
     renamed.update({(docname, name): fresh for name, fresh in local.items()})
 
 
+@dataclass(frozen=True)
+class TermNote:
+    """The first note on a term of the glossary: its name on the page, and the term as the note says it."""
+
+    anchor: str
+    term: str
+
+
 def term_notes(env, chapters, front=None):
     """Give each chapter a short note on every glossary term that it uses, and mark the term's first use.
 
     The note is the first sentence of the glossary's entry. It stands before the block that uses the term first, and the
     stylesheet sets it beside that block. The first note on a term in the PDF is the target of every link to the term,
     unless the glossary itself is a chapter. `front` is the root document's section, where it gets notes like a chapter.
-    Return the name and the words of each term's first note, by the term's own name.
+    Return each term's first note, by the term's own name.
     """
     labels = {label: docname for (kind, _), (docname, label) in env.domains.standard_domain.objects.items() if kind == "term"}
     entries = {}
@@ -385,7 +402,7 @@ def term_notes(env, chapters, front=None):
                     if label in notes_at:
                         anchor = f"{anchor}-{chapter.number}"
                     else:
-                        notes_at[label] = (anchor, name)
+                        notes_at[label] = TermNote(anchor, name)
                     part.insert(part.index(block), nodes.container("", words, classes=["term-note"], ids=[anchor]))
     return notes_at
 
