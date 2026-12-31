@@ -199,6 +199,9 @@ def _join_pairs(tree):
     """
     for drawing in list(tree.findall(nodes.image)):
         holder = drawing.parent
+        # This relies on the name of the other extension's node, `picture`, and on its two children: the drawing first, then
+        # the pixels with the description. Its documentation promises both in one <picture> element of the page. The name
+        # stands in for the class, since a project without that extension can't import it.
         if type(holder).__name__ != "picture" or len(holder) != 2 or holder[0] is not drawing:
             continue
         pixels = holder[1]

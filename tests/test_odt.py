@@ -1,7 +1,9 @@
 """Read the ODT of the printed documents, and the pages that LibreOffice prints from it."""
 
 import re
+import threading
 from collections import Counter
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import odt_checks as checks
@@ -11,6 +13,7 @@ from conftest import build, grey_picture, print_odt, print_pages, write_project
 from odt_checks import plain, q
 from pdf_checks import is_marked
 from source_words import losses_of, words_of
+from sphinxext.kroki.render import render
 
 from sphinxext.book import forms
 from sphinxext.book.forms import FORMS, POINT
@@ -273,51 +276,51 @@ def test_the_notes_at_the_end_of_a_page_stand_clear(tmp_path):
     assert checks.nothing_lies_on_another(odt)[0] == []
 
 
-# sphinxext-kroki writes a diagram with a fallback as one element with two pictures, of which only the second is described.
-KROKI = """
-from docutils import nodes
-
-
-class picture(nodes.General, nodes.Element):
-    pass
-
-
-class picture_source(nodes.image):
-    pass
-
-
-def visit_source(self, node):
-    self.body.append(self.emptytag(node, "source", "", srcset=self.builder.images[node["uri"]], type="image/svg+xml"))
-    raise nodes.SkipNode
-
-
-def pair_up(app, doctree, docname):
-    for image in list(doctree.findall(nodes.image)):
-        if image["uri"].endswith("paired.svg"):
-            second = nodes.image(uri="diagram.png", candidates={"image/png": "diagram.png"}, alt=image["alt"])
-            image.replace_self(picture("", picture_source(uri=image["uri"], candidates=image["candidates"]), second))
-
-
-def setup(app):
-    def nothing(self, node):
-        pass
-
-    app.add_node(picture, html=(nothing, nothing))
-    app.add_node(picture_source, html=(visit_source, None))
-    app.connect("doctree-resolved", pair_up)
-"""
 MERMAID = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="20mm" viewBox="0 0 60 20" font-size="4">'
     '<foreignObject width="60" height="20"><div xmlns="http://www.w3.org/1999/xhtml">boxed words</div></foreignObject></svg>'
 )
+DIAGRAM = "graph LR\n  A --> B"
+
+
+def fill_cache_of_kroki(folder):
+    """Let sphinxext-kroki fetch both pictures of the diagram and keep them in a folder, and return the address of the server.
+
+    The server is one of this function's own and is gone when it returns. So a build with this address needs the cache.
+    """
+    pictures = {"svg": ("image/svg+xml", MERMAID.encode()), "png": ("image/png", grey_picture(60, 20))}
+
+    class Server(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            kind, data = pictures[self.path.rpartition("/")[2]]
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Server) as server:
+        address = f"http://127.0.0.1:{server.server_port}"
+        threading.Thread(target=server.serve_forever).start()
+        try:
+            for kind in pictures:
+                render("mermaid", kind, DIAGRAM, server=address, cache_dir=folder, timeout=10)
+        finally:
+            server.shutdown()
+    return address
 
 
 def test_a_diagram_with_two_pictures_keeps_the_drawing_in_the_pdf_and_the_pixels_in_the_odt(tmp_path):
-    pages = {"conf.py": KROKI, "index.md": "# A page\n\n![A diagram.](paired.svg)\n", "paired.svg": MERMAID, "diagram.png": grey_picture(60, 20)}
-    source = write_project(tmp_path / "pages", pages)
-    # Sphinx copies a picture that a page names, and this one comes in later.
-    (source / "conf.py").write_text((source / "conf.py").read_text() + '\n    app.connect("env-updated", lambda app, env: env.images.add_file("index", "diagram.png"))\n')
-    document = print_pages(source, tmp_path / "build", "book_odt=1")
+    address = fill_cache_of_kroki(tmp_path / "cache")
+    settings = {"kroki_url": address, "kroki_cache_dir": str(tmp_path / "cache"), "kroki_html_fallback_formats": {"mermaid": "png"}}
+    pages = {
+        "conf.py": 'extensions += ["sphinxext.kroki"]\n' + "".join(f"{name} = {value!r}\n" for name, value in settings.items()),
+        "index.md": f"# A page\n\n[The way](#way) is drawn.\n\n(way)=\n```{{kroki}} mermaid\n:alt: A diagram.\n\n{DIAGRAM}\n```\n",
+    }
+    document = print_pages(write_project(tmp_path / "pages", pages), tmp_path / "build", "book_odt=1")
     with pdfplumber.open(str(document.pdf)) as pdf:
         assert "boxed words" in pdf.pages[0].extract_text()
         assert pdf.pages[0].images == []
