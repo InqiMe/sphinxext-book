@@ -6,6 +6,8 @@ If you found a vulnerability, please report it privately, as [SECURITY.md](SECUR
 To change the code, open a pull request against `main`, with a test for any change in behaviour. The commands below run on every
 pull request too; on your first one, they run once a maintainer has allowed it.
 
+[ARCHITECTURE.md](ARCHITECTURE.md) shows how the code is laid out, and where to begin for three common changes.
+
 ## What the tests need
 
 The tests print real documents, so they need Chromium or Google Chrome, LibreOffice Writer, and typefaces for a few other scripts.

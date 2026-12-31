@@ -69,7 +69,7 @@ def anchors(text):
     return [re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings]
 
 
-@pytest.mark.parametrize("name", [*PAGES, "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"])
+@pytest.mark.parametrize("name", [*PAGES, "ARCHITECTURE.md", "CONTRIBUTING.md", "SECURITY.md", "CHANGELOG.md"])
 def test_each_link_into_the_repository_leads_to_a_file_and_a_heading(name):
     broken = []
     for link in links((ROOT / name).read_text(encoding="utf-8")):
@@ -85,6 +85,12 @@ def test_each_link_into_the_repository_leads_to_a_file_and_a_heading(name):
         if not path.exists() or (anchor and anchor not in anchors(path.read_text(encoding="utf-8"))):
             broken.append(link)
     assert broken == []
+
+
+def test_the_page_on_the_code_names_every_module():
+    package = Path(sphinxext.book.__file__).parent
+    modules = {str(path.relative_to(package)) for path in package.rglob("*.py") if path.name != "__init__.py"}
+    assert set(re.findall(r"`((?:odt/)?\w+\.py)`", (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8"))) == modules
 
 
 def test_the_readme_leads_to_every_page_by_an_absolute_address():
