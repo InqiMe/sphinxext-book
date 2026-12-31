@@ -19,7 +19,7 @@ book_form = "report"
 """
 
 
-def main(arguments=None):
+def main(arguments: list[str] | None = None) -> int:
     """Run the command with its arguments, and return its status."""
     parser = argparse.ArgumentParser(prog="sphinxext-book", description="Print Sphinx pages as a book or a report.")
     commands = parser.add_subparsers(required=True, metavar="<command>")
@@ -35,7 +35,7 @@ def main(arguments=None):
     return 0
 
 
-def _write_report(folder, language):
+def _write_report(folder: Path, language: str) -> None:
     words = WORDS[language]
     today = format_date(words["date"], date=datetime.datetime.now(), language=language)
     files = {

@@ -5,6 +5,8 @@ The colours of the text are fixed and were measured once. The colours of a drawi
 measures them.
 """
 
+from __future__ import annotations
+
 import base64
 import codecs
 import gzip
@@ -12,18 +14,25 @@ import re
 import xml.etree.ElementTree as ElementTree
 import zlib
 from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_to_bytes
 
 import pdfplumber
 from docutils import nodes
+from pdfplumber.page import Page
+from pdfplumber.utils.text import extract_words
 from pypdf import PdfReader
 from sphinx.util import logging
 
 from sphinxext.book.faults import Fault, place
 from sphinxext.book.forms import POINT
 from sphinxext.book.structure import title_words
+
+if TYPE_CHECKING:
+    from PIL.Image import Image
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +48,12 @@ _UNIT = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": POINT, "pc": 12 * POINT, "px":
 _PROLOGUE = re.compile(r"(?:[\s\ufeff]+|<\?.*?\?>|<!--.*?-->|<!DOCTYPE(?:\[.*?\]|[^\[>])*>)*", re.S)
 
 
+# Red, green and blue, each from 0 to 255.
+type Colour = tuple[int, int, int]
+# The number of a page, and the number that a part of its content carries there.
+type ContentMark = tuple[int, int]
+
+
 @dataclass(frozen=True)
 class Picture:
     """A picture of the text: its description, its file, and where a page shows it."""
@@ -48,13 +63,13 @@ class Picture:
     where: str
 
 
-def millimetres(length):
+def millimetres(length: str) -> float | None:
     """Return a length of an SVG file, such as "60mm" or "200", in millimetres, or None where it isn't an absolute one."""
     stated = re.match(r"^\s*([\d.]+)\s*([a-z]*)\s*$", length)
     return float(stated.group(1)) * _UNIT[stated.group(2)] if stated and stated.group(2) in _UNIT else None
 
 
-def drawing_in(data):
+def drawing_in(data: bytes) -> bytes | None:
     """Return the bytes of an SVG file, unpacked where they are compressed, or None for a picture of another kind.
 
     The bytes alone count. LibreOffice doesn't ask what the name or the address of a picture calls it.
@@ -69,33 +84,37 @@ def drawing_in(data):
     return data if is_markup else None
 
 
-def _read_drawing(path):
+def _read_drawing(path: Path) -> bytes | None:
     """Return the bytes of a file that is a drawing by its name or by its content, or None for another picture."""
     data = path.read_bytes()
     drawn = drawing_in(data)
     return data if drawn is None and path.suffix.lower() == ".svg" else drawn
 
 
-def root_of(path):
+def root_of(path: Path) -> ElementTree.Element:
     """Return the outermost element of a drawing."""
-    return ElementTree.fromstring(_read_drawing(path))
+    data = _read_drawing(path)
+    assert data is not None
+    return ElementTree.fromstring(data)
 
 
-def markup_of(path):
+def markup_of(path: Path) -> str:
     """Return the text of an SVG file from its first element on.
 
     The file says in its first line how its letters are encoded, or by its first bytes.
     """
     data = _read_drawing(path)
+    assert data is not None
     named = re.match(rb"""(?:\xef\xbb\xbf)?\s*<\?xml[^>]*?\sencoding=["']([\w.:-]+)""", data)
     encoding = named.group(1).decode() if named else "utf-8"
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         encoding = "utf-16"
     text = data.decode(encoding)
-    return text[_PROLOGUE.match(text).end() :]
+    prologue = _PROLOGUE.match(text)
+    return text[prologue.end() :] if prologue else text
 
 
-def drawing_fault(folder, name):
+def drawing_fault(folder: Path, name: str) -> str:
     """Return what keeps an SVG file from being printed, or nothing."""
     path = Path(folder) / name
     if not path.is_file():
@@ -116,7 +135,7 @@ def drawing_fault(folder, name):
     return _outside_fault(root, f"The drawing {name}")
 
 
-def _outside_fault(root, named):
+def _outside_fault(root: ElementTree.Element, named: str) -> str:
     """Return a fault for a picture that a drawing shows and doesn't hold, or nothing. `named` begins the message."""
     for element in root.iter():
         if _name_of(element) not in ("image", "feImage", "use", "img"):
@@ -134,7 +153,7 @@ def _outside_fault(root, named):
     return ""
 
 
-def data_fault(data, named, odt=False):
+def data_fault(data: bytes, named: str, odt: bool = False) -> str:
     """Return what is wrong with the bytes of a drawing, or nothing. `named` begins the message, and `odt` asks for LibreOffice."""
     try:
         root = ElementTree.fromstring(drawing_in(data) or data)
@@ -144,13 +163,13 @@ def data_fault(data, named, odt=False):
     return _outside_fault(root, named) or (_boxed_fault(root, named[0].lower() + named[1:]) if odt else "")
 
 
-def embedded(address):
+def embedded(address: str) -> tuple[str, bytes] | None:
     """Return the kind of a picture and its bytes, where its address holds them, and None for every other address."""
     if not address.startswith("data:"):
         return None
-    head, _, data = address.removeprefix("data:").partition(",")
+    head, _, quoted = address.removeprefix("data:").partition(",")
     kind, *parameters = [part.strip().lower() for part in head.split(";")]
-    data = unquote_to_bytes(data)
+    data = unquote_to_bytes(quoted)
     if "base64" in parameters:
         try:
             # It may lack the signs that fill it up, and Python takes more of them than there have to be.
@@ -160,18 +179,18 @@ def embedded(address):
     return kind, data
 
 
-def _name_of(element):
+def _name_of(element: ElementTree.Element) -> str:
     """Return the name of an element without that of its language."""
     return str(element.tag).rpartition("}")[2]
 
 
-def is_drawing(folder, name):
+def is_drawing(folder: Path, name: str) -> bool:
     """Say whether a picture is an SVG file, which the page takes in as a part of itself."""
     path = Path(folder) / name
     return path.is_file() and _read_drawing(path) is not None
 
 
-def words_in(folder, name):
+def words_in(folder: Path, name: str) -> str:
     """Return the words that a drawing shows, or none for another kind of picture."""
     if not is_drawing(folder, name):
         return ""
@@ -179,7 +198,7 @@ def words_in(folder, name):
     return " ".join("".join(element.itertext()) for element in elements if str(element.tag).endswith(("}text", "}foreignObject")))
 
 
-def _picture_fault(image, folder):
+def _picture_fault(image: nodes.image, folder: Path) -> str:
     if is_drawing(folder, image["uri"]):
         fault = drawing_fault(folder, image["uri"])
         if fault:
@@ -192,7 +211,7 @@ def _picture_fault(image, folder):
     return ""
 
 
-def _join_pairs(tree):
+def _join_pairs(tree: nodes.document) -> None:
     """Make one picture of the two that sphinxext-kroki writes for a diagram: a drawing, and pixels for other programs.
 
     The PDF shows the drawing. Its node keeps the name of the other file, which the ODT takes, and its description.
@@ -202,7 +221,7 @@ def _join_pairs(tree):
         # This relies on the name of the other extension's node, `picture`, and on its two children: the drawing first, then
         # the pixels with the description. Its documentation promises both in one <picture> element of the page. The name
         # stands in for the class, since a project without that extension can't import it.
-        if type(holder).__name__ != "picture" or len(holder) != 2 or holder[0] is not drawing:
+        if type(holder).__name__ != "picture" or len(holder) != 2 or holder[0] is not drawing or not isinstance(holder[1], nodes.image):
             continue
         pixels = holder[1]
         joined = nodes.image(**{**pixels.attributes, "uri": drawing["uri"], "candidates": drawing["candidates"], "pixels": pixels["uri"]})
@@ -211,7 +230,7 @@ def _join_pairs(tree):
         holder.replace_self([*named, joined])
 
 
-def _boxed_fault(root, named):
+def _boxed_fault(root: ElementTree.Element, named: str) -> str:
     """Return a fault for a drawing with words that are written in HTML, as those of a Mermaid diagram are, or nothing."""
     if not any("".join(element.itertext()).strip() for element in root.iter() if _name_of(element) == "foreignObject"):
         return ""
@@ -222,7 +241,7 @@ def _boxed_fault(root, named):
     )
 
 
-def settle_pictures(tree, folder, odt):
+def settle_pictures(tree: nodes.document, folder: Path, odt: bool) -> list[Fault]:
     """Describe each figure without a description by its caption, take out what can't be printed, and return the faults.
 
     `odt` says that an ODT is asked for, whose drawings LibreOffice has to read.
@@ -245,38 +264,40 @@ def settle_pictures(tree, folder, odt):
     return faults
 
 
-def pictures_of(tree, folder):
+def pictures_of(tree: nodes.document, folder: Path) -> list[Picture]:
     """Return the pictures of the text in their order."""
     return [Picture(image["alt"], image["uri"], place(image, folder)) for image in tree.findall(nodes.image)]
 
 
-def _luminance(colour):
+def _luminance(colour: Colour) -> float:
     parts = [channel / 255 for channel in colour]
     red, green, blue = (part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts)
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue
 
 
-def contrast(first, second):
+def contrast(first: Colour, second: Colour) -> float:
     """Return the contrast ratio of two colours as WCAG counts it. A colour is three channels of 0 to 255."""
     dark, light = sorted((_luminance(first), _luminance(second)))
     return (light + 0.05) / (dark + 0.05)
 
 
-def fill_colour(value):
+def fill_colour(value: float | Sequence[float] | None) -> Colour:
     """Return a PDF's fill colour as three channels of 0 to 255, whatever colour space wrote it."""
     if value is None:
         return (0, 0, 0)
-    if isinstance(value, (int, float)):
-        value = (value,)
-    if len(value) == 1:
-        return tuple(round(value[0] * 255) for _ in range(3))
-    if len(value) == 3:
-        return tuple(round(channel * 255) for channel in value)
-    cyan, magenta, yellow, black = value
-    return tuple(round(255 * (1 - ink) * (1 - black)) for ink in (cyan, magenta, yellow))
+    channels = (value,) if isinstance(value, (int, float)) else value
+    if len(channels) == 1:
+        grey = round(channels[0] * 255)
+        return grey, grey, grey
+    if len(channels) == 3:
+        red, green, blue = (round(channel * 255) for channel in channels)
+        return red, green, blue
+    *inks, black = channels
+    red, green, blue = (round(255 * (1 - ink) * (1 - black)) for ink in inks)
+    return red, green, blue
 
 
-def _ground(image, character, scale, foreground):
+def _ground(image: Image, character: dict[str, Any], scale: float, foreground: Colour) -> Colour:
     """Return the colour behind a character: the commonest pixel of its box that is far from the text's own colour.
 
     A pixel on a glyph's edge is a mix of text and ground, so only the commonest colours count.
@@ -287,29 +308,33 @@ def _ground(image, character, scale, foreground):
         int(character["x1"] * scale) + 2,
         int(character["bottom"] * scale) + 2,
     )
-    pixels = Counter({colour: count for count, colour in image.crop(box).getcolors(maxcolors=1 << 20)})
+    # Pillow says None where a picture has more colours than that, and no box of a character has a million pixels.
+    counted = image.crop(box).getcolors(maxcolors=1 << 20)
+    assert counted is not None
+    pixels: Counter[Colour] = Counter()
+    for count, channels in counted:
+        assert isinstance(channels, tuple)
+        red, green, blue = channels
+        pixels[red, green, blue] = count
     for colour, _ in pixels.most_common(6):
         if sum(abs(first - second) for first, second in zip(colour, foreground, strict=True)) > 150:
             return colour
     return pixels.most_common(1)[0][0]
 
 
-def _figures(pdf):
-    """Return the figures of a PDF in the order of the text: their descriptions, and the marks of their parts.
-
-    A mark is a page's number and the number that its text carries there.
-    """
+def _figures(pdf: Path) -> list[tuple[str, set[ContentMark]]]:
+    """Return the figures of a PDF in the order of the text: their descriptions, and the marks of their parts."""
     reader = PdfReader(str(pdf))
-    numbers = {page.indirect_reference.idnum: number for number, page in enumerate(reader.pages, 1)}
-    figures = []
+    numbers = {page.indirect_reference.idnum: number for number, page in enumerate(reader.pages, 1) if page.indirect_reference}
+    figures: list[tuple[str, set[ContentMark]]] = []
 
-    def walk(element, page, figure):
+    def walk(element: Any, page: int | None, figure: tuple[str, set[ContentMark]] | None) -> None:
         element = element.get_object() if hasattr(element, "get_object") else element
         if isinstance(element, list):
             for kid in element:
                 walk(kid, page, figure)
         elif isinstance(element, int):
-            if figure is not None:
+            if figure is not None and page is not None:
                 figure[1].add((page, int(element)))
         elif element is not None:
             if "/Pg" in element:
@@ -319,11 +344,13 @@ def _figures(pdf):
                 figures.append(figure)
             walk(element.get("/MCID", element.get("/K")), page, figure)
 
-    walk(reader.trailer["/Root"].get("/StructTreeRoot"), None, None)
+    # pypdf says of a value in a PDF only that it is a PdfObject.
+    trailer: Any = reader.trailer
+    walk(trailer["/Root"].get("/StructTreeRoot"), None, None)
     return figures
 
 
-def _labels(page):
+def _labels(page: Page) -> Iterator[dict[str, Any]]:
     """Return the characters of a page's drawings, each with the mark of its drawing.
 
     Chromium opens a mark of its own for an apostrophe, and pdfplumber then forgets the mark around it. So a character
@@ -337,22 +364,23 @@ def _labels(page):
             yield {**character, "mark": mark}
 
 
-def hard_words(pdf, pictures):
+def hard_words(pdf: Path, pictures: list[Picture]) -> list[Fault]:
     """Return a fault for each word in a drawing that has too little contrast with what lies behind it.
 
     Give one warning for each drawing with words that can be read, but not easily.
     """
     figures = _figures(pdf)
-    shown = {}
+    shown: dict[str, list[Picture]] = {}
     for picture in pictures:
         shown.setdefault(" ".join(picture.description.split()), []).append(picture)
-    of_mark = {}
+    of_mark: dict[ContentMark, Picture] = {}
     for description, marks in figures:
         # Two pictures with one description stand in the PDF in the order of the text.
         same = shown.get(" ".join(description.split()))
         if same:
             of_mark.update(dict.fromkeys(marks, same.pop(0)))
-    faults, hard = [], {}
+    faults = []
+    hard: dict[tuple[str, str], list[str]] = {}
     with pdfplumber.open(str(pdf)) as document:
         for page in document.pages:
             labels = list(_labels(page))
@@ -360,16 +388,16 @@ def hard_words(pdf, pictures):
                 continue
             image = page.to_image(resolution=RESOLUTION).original.convert("RGB")
             scale = image.width / float(page.width)
-            for word in pdfplumber.utils.extract_words(labels, return_chars=True):
+            for word in extract_words(labels, return_chars=True):
                 pairs = []
                 for character in word["chars"]:
                     colour = fill_colour(character["non_stroking_color"])
                     pairs.append((colour, _ground(image, character, scale, colour)))
                 ratio, colour, ground = min((contrast(*pair), *pair) for pair in pairs)
                 size = min(_size(character) for character in word["chars"])
-                picture = of_mark.get(word["chars"][0]["mark"])
-                where = picture.where if picture else f"{pdf.name}:page {page.page_number}"
-                name = f"the drawing {picture.name}" if picture else "a drawing"
+                shown_picture = of_mark.get(word["chars"][0]["mark"])
+                where = shown_picture.where if shown_picture else f"{pdf.name}:page {page.page_number}"
+                name = f"the drawing {shown_picture.name}" if shown_picture else "a drawing"
                 if ratio < LEAST_CONTRAST:
                     faults.append(
                         Fault(
@@ -392,6 +420,6 @@ def hard_words(pdf, pictures):
     return faults
 
 
-def _size(character):
+def _size(character: dict[str, Any]) -> float:
     """Return the size of a character in points. That of a turned one is the longer side of its box."""
-    return character["size"] if character["upright"] else max(character["width"], character["height"])
+    return float(character["size"] if character["upright"] else max(character["width"], character["height"]))

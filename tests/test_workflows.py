@@ -60,7 +60,7 @@ def test_the_jobs_that_share_the_tests_run_all_of_them(workflow, job):
 def test_the_checks_run_the_documented_commands():
     contributing = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
     [section] = re.findall(r"^## Running the tests\n(.*?)(?=^## |\Z)", contributing, re.M | re.S)
-    documented = [*re.findall(r"^```bash\n(.*?)\n```$", section, re.M | re.S), *re.findall(r"`(ruff [^`]+)`", section)]
+    documented = [*re.findall(r"^```bash\n(.*?)\n```$", section, re.M | re.S), *re.findall(r"`(ruff [^`]+|mypy)`", section)]
     run = [command.replace(SHARED, "tests") for command in commands("checks.yml", "checks")]
     assert [command for command in run if "install" not in command] == documented
 

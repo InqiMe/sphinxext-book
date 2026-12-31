@@ -7,12 +7,23 @@ them easy to find.
 """
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
-from pypdf import PdfWriter
-from pypdf.generic import ArrayObject, DictionaryObject, FloatObject, NameObject, StreamObject, TextStringObject
+from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    Destination,
+    DictionaryObject,
+    FloatObject,
+    NameObject,
+    StreamObject,
+    TextStringObject,
+)
 
-from sphinxext.book.forms import BOUND_REACH, BOUND_TABLE_INSET, COLUMN, OUTSET, PAGE_HEIGHT, PAGE_WIDTH, POINT
+from sphinxext.book.forms import BOUND_REACH, BOUND_TABLE_INSET, COLUMN, OUTSET, PAGE_HEIGHT, PAGE_WIDTH, POINT, Form
 
 _TEXT_OBJECT = re.compile(rb"BT\n.*?\nET\n", re.S)
 _TEXT_PLACE = re.compile(rb"1 0 0 -1 (-?[\d.]+) (-?[\d.]+) Tm")
@@ -33,12 +44,12 @@ class PageKind:
     title: str
 
 
-def _quoted(text):
+def _quoted(text: str) -> str:
     """Return a text as a CSS string."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def _book_rules(form, plain, strong, nothing, kinds, foot):
+def _book_rules(form: Form, plain: str, strong: str, nothing: str, kinds: list[PageKind], foot: str) -> list[str]:
     """Return the CSS rules of a book's pages.
 
     The area that the browser lays out is wider than the text, and the head and the foot stand inside it by their
@@ -93,7 +104,7 @@ def _book_rules(form, plain, strong, nothing, kinds, foot):
     return rules
 
 
-def page_rules(form, kinds, foot):
+def page_rules(form: Form, kinds: list[PageKind], foot: str) -> str:
     """Return the CSS rules of every kind of page.
 
     `kinds` holds the kinds of pages that have a head. `foot` is the project's name with its version, which stands at the foot
@@ -106,12 +117,13 @@ def page_rules(form, kinds, foot):
     return "\n".join(_book_rules(form, plain, strong, nothing, kinds, foot))
 
 
-def _title_of(kind):
+def _title_of(kind: PageKind) -> str:
     """Return the number and the title of a kind of pages as a CSS string."""
     return _quoted(f"{kind.number}\u2003{kind.title}" if kind.number else kind.title)
 
 
-def _outline_items(outlines):
+# pypdf says of a value in a PDF only that it is a PdfObject, whatever its key promises. So such a value is an Any here.
+def _outline_items(outlines: Any) -> Iterator[Any]:
     """Yield the bookmarks of a PDF in their order."""
     item = outlines.get("/First")
     while item is not None:
@@ -121,12 +133,19 @@ def _outline_items(outlines):
         item = item.get("/Next")
 
 
-def foot_of(form):
+def foot_of(form: Form) -> float:
     """Return how far up a page, in points, the last place lies at which no heading can begin."""
     return form.margins[2] / POINT + 1
 
 
-def tag_of(tree, number):
+def page_of(reader: PdfReader, target: Destination) -> int:
+    """Return the number of the page to which a bookmark or a link leads. The first page is number 1."""
+    index = reader.get_destination_page_number(target)
+    assert index is not None
+    return index + 1
+
+
+def tag_of(tree: Any, number: int) -> Any:
     """Return what a PDF's number tree holds for a number."""
     for kid in tree.get("/Kids", []):
         low, high = kid.get_object()["/Limits"]
@@ -136,7 +155,21 @@ def tag_of(tree, number):
     return listed[listed.index(number) + 1].get_object()
 
 
-def finish(printed, pdf, form, openings, headings, descriptions):
+def _top_of(text: bytes) -> float:
+    """Return how far down the page a piece of text stands, in the pixels of the browser."""
+    found = _TEXT_PLACE.search(text)
+    assert found is not None
+    return float(found.group(2))
+
+
+def finish(
+    printed: Path,
+    pdf: Path,
+    form: Form,
+    openings: set[int],
+    headings: list[str],
+    descriptions: dict[tuple[int, str], str],
+) -> None:
     """Write the printed file again: its heads and feet marked as such, none on an opening page, whole words in bookmarks.
 
     The mark is the PDF's word for what is not part of the text. A screen reader passes over it. Chromium loses the
@@ -150,18 +183,20 @@ def finish(printed, pdf, form, openings, headings, descriptions):
     that doesn't know a name may skip its words, so the file says which standard tag each of them stands for.
     """
     writer = PdfWriter(clone_from=str(printed))
+    root: Any = writer.root_object
     roles = DictionaryObject({NameObject(name): NameObject("/Span") for name in ("/Strong", "/Em")})
-    writer.root_object["/StructTreeRoot"][NameObject("/RoleMap")] = roles
-    for item, heading in zip(_outline_items(writer.root_object.get("/Outlines", {})), headings, strict=True):
+    root["/StructTreeRoot"][NameObject("/RoleMap")] = roles
+    for item, heading in zip(_outline_items(root.get("/Outlines", {})), headings, strict=True):
         item[NameObject("/Title")] = TextStringObject(" ".join(heading.split()))
         # A heading that begins a page can have its bookmark at the very foot of the page before.
-        page, kind, left, up, *zoom = item["/Dest"]
+        target, kind, left, up, *zoom = item["/Dest"]
         if up < foot_of(form):
-            following = writer.pages[page.get_object().page_number + 1].indirect_reference
+            following = writer.pages[target.get_object().page_number + 1].indirect_reference
             item[NameObject("/Dest")] = ArrayObject([following, kind, left, FloatObject((PAGE_HEIGHT - form.margins[0]) / POINT), *zoom])
     limit = form.margins[0] / _PIXEL
     for number, page in enumerate(writer.pages, 1):
-        data = page.get_contents().get_data()
+        contents = page.get_contents()
+        data = contents.get_data() if contents is not None else b""
         area = _TEXT_AREA.search(data)
         begin = data.find(b"q\n")
         if area is None or begin < 0 or begin >= area.start():
@@ -172,15 +207,16 @@ def finish(printed, pdf, form, openings, headings, descriptions):
             continue
         drawn, closing = drawn[:end], drawn[end:]
         if number in openings:
-            drawn = _TEXT_OBJECT.sub(lambda found: b"" if float(_TEXT_PLACE.search(found.group()).group(2)) < limit else found.group(), drawn)
+            drawn = _TEXT_OBJECT.sub(lambda found: b"" if _top_of(found.group()) < limit else found.group(), drawn)
             drawn = _FILLED_BOX.sub(lambda found: b"" if float(found.group(2)) < limit else found.group(), drawn)
         fresh = StreamObject()
         fresh.set_data(before + b"/Artifact BMC\n" + drawn + b"EMC\n" + closing + after)
         page[NameObject("/Contents")] = writer._add_object(fresh.flate_encode())
     if descriptions:
-        tags = writer.root_object["/StructTreeRoot"]["/ParentTree"]
+        tags = root["/StructTreeRoot"]["/ParentTree"]
         for number, page in enumerate(writer.pages, 1):
-            for link in page.get("/Annots", []):
+            annotations: Any = page.get("/Annots", [])
+            for link in annotations:
                 link = link.get_object()
                 words = descriptions.get((number, str(link.get("/Dest"))))
                 if words:

@@ -42,7 +42,7 @@ WORDS = {
 }
 
 
-def known_language(language):
+def known_language(language: str) -> str | None:
     """Return the name under which the words of a language stand here, such as "de" for "de_AT", or None without any."""
     name = language.replace("-", "_").partition("_")[0].lower()
     return name if name in WORDS else None

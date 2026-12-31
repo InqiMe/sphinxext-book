@@ -11,16 +11,21 @@ import shlex
 import shutil
 import subprocess
 import textwrap
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from html import escape, unescape
+from pathlib import Path
+from typing import Any, TypedDict
 from urllib.parse import unquote
 
 import pdfplumber
+from pdfplumber.page import Page
 from pypdf import PdfReader
+from pypdf.generic import Destination
 
 from sphinxext.book import heads, markup, parts, structure
-from sphinxext.book.faults import NO_ODT, NO_PDF, OURS, Fault, Passage, stop
-from sphinxext.book.forms import PAGE_HEIGHT, POINT
+from sphinxext.book.faults import NO_ODT, NO_PDF, OURS, Fault, Passage, fail, stop
+from sphinxext.book.forms import PAGE_HEIGHT, POINT, Form
 
 # How far text may stand outside the text area and still belong to it, in points. A head and a foot stand further out.
 EDGE = 6
@@ -45,7 +50,7 @@ BROWSERS = ("chromium", "chromium-browser", "google-chrome", "google-chrome-stab
 _BLOCKS = {"table": "table", "pre": "listing", "img": "picture", "svg": "picture"}
 
 
-def browser_command(setting):
+def browser_command(setting: str) -> list[str] | None:
     """Return the command that starts the browser with its arguments, or None where there is no such program.
 
     The setting names it. Without one, it is the first browser that the machine has.
@@ -64,24 +69,28 @@ class Mark:
     top: float
 
 
-def outline(pdf):
+# Below a bookmark stands the list of those of the next level.
+type Outline = Sequence[Destination | Outline]
+
+
+def outline(pdf: Path) -> list[Mark]:
     """Return the PDF's bookmarks in their order."""
     reader = PdfReader(str(pdf))
 
-    def walk(items, depth):
+    def walk(items: Outline, depth: int) -> Iterator[Mark]:
         for item in items:
-            if isinstance(item, list):
+            if not isinstance(item, Destination):
                 yield from walk(item, depth + 1)
             else:
-                page = reader.get_destination_page_number(item)
-                height = float(reader.pages[page].mediabox.height)
+                page = heads.page_of(reader, item)
+                height = float(reader.pages[page - 1].mediabox.height)
                 title = " ".join(str(item.title).split())
-                yield Mark(depth, title, page + 1, height - float(item.top or height))
+                yield Mark(depth, title, page, height - float(item.top or height))
 
     return list(walk(reader.outline, 0))
 
 
-def written(page, area, figures=False):
+def written(page: Page, area: tuple[float, float, float, float], figures: bool = False) -> list[dict[str, Any]]:
     """Return the characters of a page's text, without its head and its foot, and without the labels of drawings.
 
     The place tells a head and a foot. Their missing tag does not, because pdfplumber also loses the tag of every
@@ -97,15 +106,15 @@ def written(page, area, figures=False):
     ]
 
 
-def _places(pdf):
+def _places(pdf: Path) -> tuple[dict[str, int], dict[str, float]]:
     """Return the page of every target that a link of the PDF leads to, and how far up that page it stands, in points."""
     reader = PdfReader(str(pdf))
     places = {unquote(name).removeprefix("/"): place for name, place in reader.named_destinations.items()}
-    pages = {name: reader.get_destination_page_number(place) + 1 for name, place in places.items()}
+    pages = {name: heads.page_of(reader, place) for name, place in places.items()}
     return pages, {name: float(place.top or 0) for name, place in places.items()}
 
 
-def _content_bottom(page, area, span):
+def _content_bottom(page: Page, area: tuple[float, float, float, float], span: tuple[float, float]) -> float:
     """Return how far down a page its content reaches, counting what begins between two vertical lines."""
     things = written(page, area, figures=True)
     shapes = [*page.rects, *page.curves, *page.lines, *page.images]
@@ -165,6 +174,24 @@ class Printable:
     open_tags: list[Fault]
 
 
+class WideBlock(TypedDict):
+    """A block that is wider than its room, as the script of the page reports it. The widths are in millimetres."""
+
+    where: str
+    element: str
+    # The words with which the block begins.
+    source: str
+    needs: int
+    has: int
+
+
+class LostPicture(TypedDict):
+    """A picture that the browser can't show, as the script of the page reports it."""
+
+    where: str
+    source: str
+
+
 class Printer:
     """Print one HTML page to a PDF, and keep what the print said about where everything stands.
 
@@ -172,21 +199,24 @@ class Printer:
     HTML page, and `pdf` the file to print to.
     """
 
-    def __init__(self, browser, form, printable, page, pdf):
+    def __init__(self, browser: list[str], form: Form, printable: Printable, page: Path, pdf: Path) -> None:
         self.browser, self.form, self.printable, self.page, self.pdf = browser, form, printable, page, pdf
         self.original = page.read_text(encoding="utf-8")
         # These two begin as the page has them. A short report loses its contents, and the index the places that print nothing.
         self.headings, self.places = printable.headings, printable.places
         # The page of every target, what stands on a left page, and the number of blank pages before a part.
-        self.pages, self.left, self.blanks = {}, set(), {}
+        self.pages: dict[str, int] = {}
+        self.left: set[str] = set()
+        self.blanks: dict[str, int] = {}
         # How many blocks each picture lets go first, and the places whose numbers the index prints.
-        self.moves, self.index_places = {}, []
+        self.moves: dict[str, int] = {}
+        self.index_places: list[parts.Place] = []
         # The notes that begin a new page together with their blocks.
-        self.breaks = []
+        self.breaks: list[str] = []
         # How far up its page every target stands, in points.
-        self.heights = {}
+        self.heights: dict[str, float] = {}
 
-    def print_settled(self):
+    def print_settled(self) -> None:
         """Print until no picture leaves a gap that text could fill, and every number, side and blank page is settled.
 
         A picture that would leave a gap waits for the next block of its section. One that has waited for four blocks
@@ -201,7 +231,8 @@ class Printer:
         """
         if not self.form.covers:
             self._drop_short_contents()
-        gaps, settled = {}, set()
+        gaps: dict[str, dict[int, float]] = {}
+        settled: set[str] = set()
         for _ in range(MOST_PRINTS):
             self._write_page(draft=True)
             self._print()
@@ -227,24 +258,24 @@ class Printer:
             if len(seen) <= MOST_WAITING:
                 self.moves[name] = self.moves.get(name, 0) + 1
             else:
-                self.moves[name] = min(seen, key=seen.get)
+                self.moves[name] = min(seen, key=seen.__getitem__)
                 settled.add(label)
         else:
-            stop([Fault("the pages", f"The pages didn't settle in {MOST_PRINTS} prints. {OURS}")])
+            fail([Fault("the pages", f"The pages didn't settle in {MOST_PRINTS} prints. {OURS}")])
         self._write_page()
         self._print()
         marks = outline(self.pdf)
         if len(marks) != len(self.headings):
-            stop([Fault("the pages", f"The PDF has {len(marks)} bookmarks for {len(self.headings)} headings. {OURS}")])
+            fail([Fault("the pages", f"The PDF has {len(marks)} bookmarks for {len(self.headings)} headings. {OURS}")])
         moved = [
             heading.words
             for mark, heading in zip(marks, self.headings, strict=True)
             if heading.anchor and mark.page + (PAGE_HEIGHT / POINT - mark.top < heads.foot_of(self.form)) != self.pages[heading.anchor]
         ]
         if moved:
-            stop([Fault("the pages", f"These headings moved to another page in the last print: {', '.join(moved)}. {OURS}")])
+            fail([Fault("the pages", f"These headings moved to another page in the last print: {', '.join(moved)}. {OURS}")])
 
-    def _are_parted(self, note):
+    def _are_parted(self, note: Note) -> bool:
         """Say whether a note and its block should begin the next page together, because they stand on two pages now.
 
         A block that stands higher on its page keeps its place, though the last one of its many notes stands on the next
@@ -257,18 +288,18 @@ class Printer:
         room = self.heights[note.block] * POINT - top - bottom
         return self.pages[note.anchor] < self.pages[note.block] or room < FOOT
 
-    def page_count(self):
+    def page_count(self) -> int:
         """Return the number of the PDF's pages."""
         return len(PdfReader(str(self.pdf)).pages)
 
-    def opening_pages(self):
+    def opening_pages(self) -> set[int]:
         """Return the pages on which a chapter, the contents or the introduction begins.
 
         Without covers only the first page is one, since everything else goes on where the page has room.
         """
         return {mark.page for mark in outline(self.pdf) if mark.depth == 0} if self.form.covers else {1}
 
-    def column_area(self, number):
+    def column_area(self, number: int) -> tuple[float, float]:
         """Return where the text of a page begins and ends, in points. The glossary and the index use the whole width."""
         begins = {part: self.pages[anchor] for part, anchor in self.printable.own_parts.items()}
         full = min((page for part, page in begins.items() if part in heads.FULL_WIDTH), default=number + 1)
@@ -277,7 +308,7 @@ class Printer:
             return left, right
         return self.form.column_area(number)
 
-    def _chromium(self, *arguments, missing=NO_PDF):
+    def _chromium(self, *arguments: str, missing: str = NO_PDF) -> str:
         """Run the browser, and return what it wrote. `missing` says which file isn't there when it fails.
 
         A headless shell hints its fonts unless it is told not to. The hinted widths of letters are rounded, so its lines
@@ -299,15 +330,15 @@ class Printer:
                 "A drawing with very many shapes can hold it up, and then a pixel picture of it helps. Otherwise try "
                 "another browser with book_chromium."
             )
-            stop([Fault("the pages", message)], missing)
+            fail([Fault("the pages", message)], missing)
         if done.returncode != 0:
             message = f"The browser {command[0]} ended with status {done.returncode} and said:\n{done.stderr[-2000:]}"
             if "--no-sandbox" in done.stderr:
                 message += f'\nThe setting book_chromium takes such an argument, as in "{command[0]} --no-sandbox".'
-            stop([Fault("conf.py", message)], missing)
+            fail([Fault("conf.py", message)], missing)
         return done.stdout
 
-    def _print(self):
+    def _print(self) -> None:
         """Print the page. A print that came too early is made once more, since a busy machine can be the cause."""
         for _ in range(2):
             # An earlier print must not stand in for one that the browser leaves out.
@@ -318,15 +349,19 @@ class Printer:
                 f"--print-to-pdf={self.pdf}",
                 self.page.as_uri(),
             )
-            if self.pdf.exists() and not (PdfReader(str(self.pdf)).metadata.title or "").endswith(UNFINISHED):
+            if self.pdf.exists() and not self._title().endswith(UNFINISHED):
                 return
         message = (
             "The browser printed the page twice before it was finished, or not at all, so words would be missing. Start the "
             "build again when the machine is less busy. If that doesn't help, please report it to the makers of sphinxext-book."
         )
-        stop([Fault("the pages", message)])
+        fail([Fault("the pages", message)])
 
-    def layout_faults(self):
+    def _title(self) -> str:
+        metadata = PdfReader(str(self.pdf)).metadata
+        return (metadata.title if metadata is not None else None) or ""
+
+    def layout_faults(self) -> list[Fault]:
         """Return what the laid-out page says about itself: blocks that are too wide, pictures that don't show,
         and signs that no typeface has. Warn of what else leaves nothing on paper, and of links to files.
         """
@@ -360,14 +395,14 @@ class Printer:
             *self._sign_faults(report["signs"]),
         ]
 
-    def _from_top(self, name):
+    def _from_top(self, name: str) -> float:
         """Return how far a target stands below the head of its page, in points.
 
         Chromium counts the height of a target without the margin at the top of the page.
         """
         return PAGE_HEIGHT / POINT - self.heights[name]
 
-    def write_odt_page(self, path):
+    def write_odt_page(self, path: Path) -> None:
         """Write the page as the ODT needs it: laid out by the browser, with the numbers and the places of the last print."""
         # LibreOffice lets a note hang over the foot of its page. So each one that begins a page in the PDF does so there too.
         breaks = [note.anchor for note in self.printable.notes if self._from_top(note.first) * POINT < 1]
@@ -392,9 +427,9 @@ class Printer:
                 path.write_text(page, encoding="utf-8")
                 return
         message = "The browser gave the page for the ODT back twice before it was finished. Start the build again when the machine is less busy."
-        stop([Fault("the pages", message)], NO_ODT)
+        fail([Fault("the pages", message)], NO_ODT)
 
-    def _width_faults(self, wide):
+    def _width_faults(self, wide: list[WideBlock]) -> list[Fault]:
         faults = []
         for block in wide:
             name, needs, has = _BLOCKS.get(block["element"]), block["needs"], block["has"]
@@ -410,7 +445,7 @@ class Printer:
             )
         return faults
 
-    def _picture_faults(self, pictures):
+    def _picture_faults(self, pictures: list[LostPicture]) -> list[Fault]:
         faults = []
         for picture in pictures:
             address = picture["source"]
@@ -428,7 +463,7 @@ class Printer:
             faults.append(Fault(picture["where"], message))
         return faults
 
-    def _sign_faults(self, signs):
+    def _sign_faults(self, signs: list[str]) -> list[Fault]:
         faults = []
         for sign in signs:
             for where in dict.fromkeys(self.printable.signs[sign]):
@@ -439,7 +474,7 @@ class Printer:
                 faults.append(Fault(where, message))
         return faults
 
-    def _drop_short_contents(self):
+    def _drop_short_contents(self) -> None:
         """Take the contents off a report that prints on so few pages that nobody needs them."""
         whole, self.original = self.original, _CONTENTS.sub("", self.original, count=1)
         self._write_page()
@@ -452,7 +487,7 @@ class Printer:
             # The title stands above the contents, though the list of the headings begins with them.
             self.original, self.headings = whole, [title, *contents, *others]
 
-    def _picture_after_gap(self, settled):
+    def _picture_after_gap(self, settled: set[str]) -> tuple[str, float] | None:
         """Return the number of a picture that begins a page although text could go before it, and the gap in millimetres.
 
         Notes in the margin don't count, because the gap that a reader sees is the one in the column of the text.
@@ -460,7 +495,7 @@ class Printer:
         area = self.form.text_area()
         openings = self.opening_pages()
 
-        def is_text(thing):
+        def is_text(thing: dict[str, Any]) -> bool:
             return thing["object_type"] != "char" or (thing.get("tag") != "Figure" and thing["top"] >= area[1] - EDGE)
 
         with pdfplumber.open(str(self.pdf)) as document:
@@ -473,9 +508,10 @@ class Printer:
                     return label, gap
         return None
 
-    def _blank_pages(self):
+    def _blank_pages(self) -> dict[str, int]:
         """Return how many blank pages go before each part of a bound book, by the part's name."""
-        blanks, shift, inserted = {}, 0, 0
+        blanks: dict[str, int] = {}
+        shift = inserted = 0
         for opening in self.printable.openings:
             name = opening.anchor
             inserted += self.blanks.get(name, 0)
@@ -484,7 +520,7 @@ class Printer:
             shift += blanks[name]
         return {name: count for name, count in blanks.items() if count}
 
-    def _write_page(self, draft=False, more="", breaks=None):
+    def _write_page(self, draft: bool = False, more: str = "", breaks: list[str] | None = None) -> None:
         """Write the page with its numbers and with what its script has to do.
 
         The script moves the pictures that wait, sets what stands on a left page to its other side, and puts the blank

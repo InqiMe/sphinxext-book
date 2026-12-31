@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from html import escape
 from html.parser import HTMLParser
 from itertools import pairwise
+from pathlib import Path
+from typing import TypedDict
 
 from docutils import nodes
 from sphinx.util import logging
@@ -49,24 +51,46 @@ class Tag:
     silent: bool = False
 
     @property
-    def inline(self):
+    def inline(self) -> bool:
         """Whether the tag stands within a sentence."""
         return isinstance(self.node.parent, nodes.TextElement)
+
+
+class ElementReport(TypedDict):
+    """An element that paper can't show, as the script of the page reports it."""
+
+    where: str
+    tag: str
+    # The address of a picture in a drawing, or nothing for every other element.
+    address: str
+    graphviz: bool
+
+
+class LinkReport(TypedDict):
+    """A link to a file, as the script of the page reports it."""
+
+    where: str
+    words: str
+    address: str
 
 
 class _Reader(HTMLParser):
     """Collect the tags of all raw HTML in the order of the pages. A tag can be closed in another piece of it."""
 
-    def __init__(self, folder):
-        self.folder, self.node, self.where = folder, None, ""
-        self.tags, self.open = [], []
+    def __init__(self, folder: Path) -> None:
+        self.folder, self.where = folder, ""
+        # The piece that is read now.
+        self.node: nodes.raw
+        self.tags: list[Tag] = []
+        self.open: list[Tag] = []
         # The tag that was opened right before, with nothing behind it yet.
-        self.last = None
+        self.last: Tag | None = None
         # The headings with their words, and the words of the one that is open.
-        self.headings, self.heading = [], None
+        self.headings: list[tuple[Tag, list[str]]] = []
+        self.heading: list[str] | None = None
         super().__init__()
 
-    def read(self, node):
+    def read(self, node: nodes.raw) -> None:
         self.heading = None
         if self.last is not None and node.previous_sibling() is not self.last.node:
             self.last = None
@@ -78,15 +102,15 @@ class _Reader(HTMLParser):
         if text.rfind("<!--") > text.rfind("-->"):
             self.open.append(Tag("!--", "<!--", self.where, node))
 
-    def _add(self, name, written, **more):
+    def _add(self, name: str, written: str, **more: bool) -> Tag:
         tag = Tag(name, " ".join(written.split()), self.where, self.node, **more)
         self.tags.append(tag)
         return tag
 
-    def _in_drawing(self):
+    def _in_drawing(self) -> bool:
         return any(tag.name in _DRAWN for tag in self.open)
 
-    def handle_starttag(self, name, attributes):
+    def handle_starttag(self, name: str, attributes: list[tuple[str, str | None]]) -> None:
         if self._in_drawing() and name not in _DRAWN:
             return
         if name in _HEADINGS:
@@ -100,13 +124,13 @@ class _Reader(HTMLParser):
             named = {key for key, _ in attributes}
             nothing = plain or (name == "img" and not {"src", "srcset"} & named)
             silent = name == "img" and not nothing and not {"alt", "aria-label", "aria-hidden"} & named
-            self._add(name, self.get_starttag_text(), lost=nothing and name not in ("br", "hr", "wbr"), silent=silent)
+            self._add(name, self.get_starttag_text() or "", lost=nothing and name not in ("br", "hr", "wbr"), silent=silent)
             self.last = None
             return
-        self.last = self._add(name, self.get_starttag_text(), plain=plain)
+        self.last = self._add(name, self.get_starttag_text() or "", plain=plain)
         self.open.append(self.last)
 
-    def handle_endtag(self, name):
+    def handle_endtag(self, name: str) -> None:
         # The parser calls this for <br /> too.
         if name in WITHOUT_END or (self._in_drawing() and name not in _DRAWN):
             return
@@ -125,7 +149,7 @@ class _Reader(HTMLParser):
         elif begin.inline and begin.plain and (begin is last or name in _ONCE):
             begin.lost = True
 
-    def _is_closed_here(self, tag):
+    def _is_closed_here(self, tag: Tag) -> bool:
         """Say whether a tag may be closed where the reader is. One that hides words must not hide a paragraph."""
         if tag.name not in _HIDING or tag.node is self.node:
             return True
@@ -134,22 +158,22 @@ class _Reader(HTMLParser):
         between = tag.node.parent.children[tag.node.parent.index(tag.node) : tag.node.parent.index(self.node)]
         return tag.inline or all(isinstance(node, nodes.raw) for node in between)
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if data.strip():
             self.last = None
         if self.heading is not None:
             self.heading.append(data)
 
-    def handle_decl(self, decl):
+    def handle_decl(self, decl: str) -> None:
         self._add_declaration(f"<!{decl}>")
 
-    def unknown_decl(self, data):
+    def unknown_decl(self, data: str) -> None:
         self._add_declaration(f"<![{data}]]>")
 
-    def handle_pi(self, data):
+    def handle_pi(self, data: str) -> None:
         self._add_declaration(f"<?{data}>")
 
-    def _add_declaration(self, written):
+    def _add_declaration(self, written: str) -> None:
         if not self._in_drawing():
             self._add("", written, lost=True)
             self.last = None
@@ -158,19 +182,19 @@ class _Reader(HTMLParser):
 class _Marker(HTMLParser):
     """Find where the name of each element of some HTML ends."""
 
-    def __init__(self, html):
+    def __init__(self, html: str) -> None:
         super().__init__()
         self.begins = [0, *(place + 1 for place, sign in enumerate(html) if sign == "\n")]
-        self.ends = []
+        self.ends: list[int] = []
         self.feed(html)
         self.close()
 
-    def handle_starttag(self, name, attributes):
+    def handle_starttag(self, name: str, attributes: list[tuple[str, str | None]]) -> None:
         line, column = self.getpos()
         self.ends.append(self.begins[line - 1] + column + 1 + len(name))
 
 
-def with_source(html, source):
+def with_source(html: str, source: str) -> str:
     """Return raw HTML whose every element says on which line of the pages it stands, and that a writer has written it there.
 
     The outer one alone isn't enough: whatever stands beside it would get the line of a tag further up that is never closed.
@@ -180,7 +204,7 @@ def with_source(html, source):
     return f' data-source="{escape(source, quote=True)}" data-raw'.join(pieces)
 
 
-def read_tags(raws, folder):
+def read_tags(raws: list[nodes.raw], folder: Path) -> tuple[list[Tag], list[Fault], list[Fault]]:
     """Return the tags in some pieces of raw HTML, a fault for each one that hides what stands behind it, and for each heading."""
     reader = _Reader(folder)
     for node in raws:
@@ -200,7 +224,7 @@ def read_tags(raws, folder):
     return reader.tags, faults, [Fault(tag.where, _heading_message(tag, " ".join("".join(words).split()))) for tag, words in reader.headings]
 
 
-def _heading_message(tag, words):
+def _heading_message(tag: Tag, words: str) -> str:
     if tag.inline:
         return f"The text contains {tag.written}, which the browser takes for a heading. Mark it as code, as in `{tag.written}`."
     named = f"The heading {words!r}" if words else "A heading without words"
@@ -208,7 +232,7 @@ def _heading_message(tag, words):
     return f"{named} is written in HTML, so neither the contents nor the bookmarks have it. Write it as `{written}`."
 
 
-def warn_of_tags(tags, unknown):
+def warn_of_tags(tags: list[Tag], unknown: set[str]) -> None:
     """Warn of each tag that a reader misses, and of each picture without a description. `unknown` holds the names that the
     browser doesn't know."""
     for tag in [tag for tag in tags if tag.silent]:
@@ -225,7 +249,7 @@ def warn_of_tags(tags, unknown):
         )  # fmt: skip
 
 
-def warn_of_elements(elements):
+def warn_of_elements(elements: list[ElementReport]) -> None:
     """Warn of each element of the page that prints as nothing or as an empty box.
 
     The script of the page lists them with their tag, their place and, for a picture in a drawing, its address.
@@ -244,7 +268,7 @@ def warn_of_elements(elements):
         )  # fmt: skip
 
 
-def warn_of_links(links):
+def warn_of_links(links: list[LinkReport]) -> None:
     """Warn of each link to a file, which the script of the page has listed with its words and its address."""
     for where, words, address in dict.fromkeys((link["where"], link["words"], link["address"]) for link in links):
         logger.warning(
@@ -254,10 +278,10 @@ def warn_of_links(links):
         )  # fmt: skip
 
 
-def _located(where):
+def _located(where: str) -> str | None:
     """Return a place as Sphinx's log takes it. It would read one without a line, such as "the pages", as a page's name."""
     return where if ":" in where else None
 
 
-def _shortened(written):
+def _shortened(written: str) -> str:
     return written if len(written) <= 60 else f"{written[:57]}…"

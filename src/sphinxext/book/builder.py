@@ -6,8 +6,12 @@ import shutil
 import tempfile
 from html import escape, unescape
 from pathlib import Path
+from typing import Any
 
+from docutils import nodes
+from sphinx.application import Sphinx
 from sphinx.builders.singlehtml import SingleFileHTMLBuilder
+from sphinx.config import Config
 from sphinx.util import logging
 from sphinx.util.i18n import format_date
 
@@ -35,7 +39,7 @@ NOTEBOOK_OUTPUTS = [
 ]
 
 
-def add_notebook_outputs(app, config):
+def add_notebook_outputs(app: Sphinx, config: Config) -> None:
     """Tell MyST-NB, where a project uses it, which outputs this builder shows.
 
     MyST-NB chooses a cell's output by the builder's name and drops every output for a name it does not know. The
@@ -58,10 +62,13 @@ class BookBuilder(SingleFileHTMLBuilder):
     html_scaled_image_link = False
     stylesheets = ("book.css", "build.css")
 
-    def init(self):
+    def init(self) -> None:
         config = self.config
         faults.stop([Fault("conf.py", message) for message in settings.setting_faults(config, self.srcdir, self.confdir)])
-        self.browser = browser_command(config.book_chromium)
+        browser = browser_command(config.book_chromium)
+        # Without one, the settings have a fault.
+        assert browser is not None
+        self.browser = browser
         self.form = FORMS[config.book_form]
         # The name of the project, or that of its folder where nobody has set one or where it is empty.
         named = config.project.strip() and config.project != config.values["project"].default
@@ -70,7 +77,7 @@ class BookBuilder(SingleFileHTMLBuilder):
         self._look_at_language()
         super().init()
 
-    def _look_at_language(self):
+    def _look_at_language(self) -> None:
         """Warn where the text gets marked as English by default, or where the package has no words in its language."""
         config = self.config
         location = f"{Path(self.confdir) / 'conf.py'}:1"
@@ -88,32 +95,32 @@ class BookBuilder(SingleFileHTMLBuilder):
                 config.language, location=location, type="book", subtype="language",
             )  # fmt: skip
 
-    def get_theme_config(self):
+    def get_theme_config(self) -> tuple[str, dict[str, str | int | bool]]:
         return "book", {}
 
-    def init_css_files(self):
+    def init_css_files(self) -> None:
         self._css_files = []
         for name in self.stylesheets:
             self.add_css_file(name, priority=200)
 
-    def add_css_file(self, filename, **kwargs):
+    def add_css_file(self, filename: str, **kwargs: Any) -> None:
         # The page carries its own stylesheets and no other. An extension's stylesheet for the website, such as a
         # notebook's, would change the page's widths behind the back of the rules that fit the blocks.
         if filename in self.stylesheets:
             super().add_css_file(filename, **kwargs)
 
-    def init_js_files(self):
+    def init_js_files(self) -> None:
         self._js_files = []
 
-    def get_output_path(self, page_name, /):
+    def get_output_path(self, page_name: str, /) -> Path:
         # The start page may have any name, and what reads the page afterwards need not know it.
         return self.outdir / "index.html"
 
-    def get_target_uri(self, docname, typ=None):
+    def get_target_uri(self, docname: str, typ: str | None = None) -> str:
         # Every page is in this one file. That holds for the index as well, which Sphinx takes for a page of the website.
         return f"#document-{docname}"
 
-    def page_kind(self, section):
+    def page_kind(self, section: nodes.section) -> str:
         """Return the name of the pages on which a top-level section stands. Each chapter has pages of its own kind."""
         if not self.form.covers:
             # Chromium begins a new page where the kind of the pages changes, and a report goes on without one.
@@ -123,11 +130,11 @@ class BookBuilder(SingleFileHTMLBuilder):
                 return f"chapter-{chapter.number}"
         return section.get("part") or ("contents" if "contents-page" in section["classes"] else "front")
 
-    def assemble_doctree(self):
+    def assemble_doctree(self) -> nodes.document:
         self.prepared = prepare(self)
         return self.prepared.tree
 
-    def get_doc_context(self, docname, body, metatags):
+    def get_doc_context(self, docname: str, body: str, metatags: str) -> dict[str, Any]:
         context = super().get_doc_context(docname, body, metatags)
         config, release = self.config, signs.plain(self.config.release)
         context["book"] = {
@@ -153,17 +160,17 @@ class BookBuilder(SingleFileHTMLBuilder):
         }
         return context
 
-    def _foot(self):
+    def _foot(self) -> str:
         """Return what stands at the foot of every page: the project's name with its version."""
         return signs.plain(" ".join(filter(None, [self.project, self.config.release])))
 
-    def _picture(self, name, cover):
+    def _picture(self, name: str, cover: str) -> str:
         """Return a drawing of a cover as an element of the page. It says nothing that a page doesn't explain."""
         if not name or not self.form.covers:
             return ""
         return drawing_element(self.srcdir, name, cover).replace("<svg", '<svg aria-hidden="true"', 1)
 
-    def _rights(self):
+    def _rights(self) -> dict[str, str | list[str]]:
         """Return what the page of rights and facts holds, or nothing where the project names no licence."""
         config = self.config
         if not config.book_licence_file or not self.form.covers:
@@ -174,7 +181,7 @@ class BookBuilder(SingleFileHTMLBuilder):
         code = parts.scan_code(address, 32, self.words["scan_code"]) if address else ""
         return {"licence": name, "line": line, "paragraphs": paragraphs, "code": code}
 
-    def chapter_address(self, section):
+    def chapter_address(self, section: nodes.section) -> str:
         """Return the line that leads from a chapter to its page online, or nothing without an address."""
         for chapter in self.prepared.chapters:
             if chapter.section is section:
@@ -184,7 +191,7 @@ class BookBuilder(SingleFileHTMLBuilder):
                 return f'<p class="online"><a href="{address}" data-words="{short}">{address}</a></p>\n' if address else ""
         return ""
 
-    def write_page(self):
+    def write_page(self) -> Path:
         """Finish the HTML page, with its pictures, its fonts and its stylesheets beside it, and return its file.
 
         Its page numbers are still missing, since only a print knows them.
@@ -195,7 +202,7 @@ class BookBuilder(SingleFileHTMLBuilder):
         (self.outdir / "_static" / "build.css").write_text(self._build_stylesheet(), encoding="utf-8")
         return self.get_output_path(self.config.root_doc)
 
-    def finish(self):
+    def finish(self) -> None:
         page = self.write_page()
         # The PDF gets its place only after its checks, so a wrong one never lies there. The folder is one of the build's
         # own, because a browser that is installed as a snap has a temporary folder of the system for itself alone.
@@ -215,24 +222,24 @@ class BookBuilder(SingleFileHTMLBuilder):
             finished.replace(self.outdir / finished.name)
             # The ODT comes last, so that nothing that goes wrong with it costs the PDF.
             odt = finished.with_suffix(".odt")
-            place = self.outdir / odt.name
+            target, written = self.outdir / odt.name, False
             try:
                 if self.config.book_odt:
                     self._write_odt(printer, odt)
-                    odt.replace(place)
-                    place = None
+                    odt.replace(target)
+                    written = True
             finally:
-                if place is not None and place.is_file():
+                if not written and target.is_file():
                     # Somebody may have gone on writing in it, so nothing takes it away.
                     logger.info("%s is from an earlier build, and this one has written none, so it stays as it is.", odt.name)
 
-    def _write_odt(self, printer, target):
+    def _write_odt(self, printer: Printer, target: Path) -> None:
         """Write the ODT. The page for it lies beside the other one meanwhile, since it names the same pictures."""
         with tempfile.NamedTemporaryFile(prefix="odt-", suffix=".html", dir=self.outdir) as file:
             printer.write_odt_page(Path(file.name))
             write_odt(Path(file.name), FONTS, target)
 
-    def _index_descriptions(self, printer):
+    def _index_descriptions(self, printer: Printer) -> dict[tuple[int, str], str]:
         """Return the words that say where each number of the index leads, by the number's page and its target."""
         if not printer.places:
             return {}
@@ -245,7 +252,7 @@ class BookBuilder(SingleFileHTMLBuilder):
             for page in range(first, after)
         }
 
-    def _expected_numbers(self, printer):
+    def _expected_numbers(self, printer: Printer) -> list[Expected]:
         """Return every place whose page the book prints: in the contents, in a reference and in the index."""
         titles = self.prepared.titles
         headings = {heading.anchor: heading.words for heading in printer.headings}
@@ -259,7 +266,7 @@ class BookBuilder(SingleFileHTMLBuilder):
         index = [Expected("index", place.anchor, place.entry, place.pieces, place.where) for place in printer.index_places]
         return [*contents, *references, *index]
 
-    def _build_stylesheet(self):
+    def _build_stylesheet(self) -> str:
         """Return the stylesheet of this build: the fonts, the widths and the pages with their heads."""
         form = self.form
         rules = [

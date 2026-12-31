@@ -2,12 +2,16 @@
 the contents.
 """
 
+from __future__ import annotations
+
 import itertools
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from html import escape, unescape
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from docutils import nodes
 from sphinx import addnodes
@@ -16,6 +20,12 @@ from sphinx.util import logging
 from sphinx.util.nodes import process_only_nodes
 
 from sphinxext.book.faults import Fault, Passage, place
+
+if TYPE_CHECKING:
+    from sphinx.config import Config
+    from sphinx.environment import BuildEnvironment
+
+    from sphinxext.book.builder import BookBuilder
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +49,7 @@ class Chapter:
     section: nodes.section
 
 
-def _toctrees(config, env, root):
+def _toctrees(config: Config, env: BuildEnvironment, root: nodes.document) -> list[tuple[Passage, list[str]]]:
     """Return the caption and the line of each toctree of the root document with its chapters' documents, in their order.
 
     The book's own parts have a place of their own, so they are left out here. So are the pages that Sphinx makes for a
@@ -55,7 +65,7 @@ def _toctrees(config, env, root):
     return groups or [(Passage("", ""), [])]
 
 
-def _take_toctrees(document):
+def _take_toctrees(document: nodes.document) -> list[addnodes.toctree]:
     """Take every toctree out of a document, and return them."""
     toctrees = list(document.findall(addnodes.toctree))
     for toctree in toctrees:
@@ -64,7 +74,7 @@ def _take_toctrees(document):
     return toctrees
 
 
-def _gather(document, section):
+def _gather(document: nodes.document, section: nodes.section) -> None:
     """Put everything that a document holds into one section, which is its first one or a new one.
 
     What stands above the first heading goes below it, such as a verdict or an entry for the index. Another section of
@@ -85,7 +95,7 @@ def _gather(document, section):
         last.append(child)
 
 
-def _own_title(document):
+def _own_title(document: nodes.document) -> nodes.section | None:
     """Return the section whose heading is the title of a document, or None where no heading stands above the others.
 
     A page can begin with "## Findings" and have more headings of that level. The first of them names one part alone.
@@ -93,19 +103,26 @@ def _own_title(document):
     sections = _sections(document)
     if not sections:
         return None
-    heading = sections[0].next_node(nodes.title)
-    if len(sections) > 1 and heading.source and heading.source.endswith(".md"):
+    heading = title_of(sections[0])
+    if len(sections) > 1 and heading.source and heading.line and heading.source.endswith(".md"):
         lines = Path(heading.source).read_text(encoding="utf-8").splitlines()
         if "".join(lines[heading.line - 1 : heading.line]).lstrip().startswith("##"):
             return None
     return sections[0]
 
 
-def _new_section(title, name):
+def title_of(section: nodes.Element) -> nodes.title:
+    """Return the title of a section. docutils makes no section without one."""
+    title = section.next_node(nodes.title)
+    assert title is not None
+    return title
+
+
+def _new_section(title: str, name: str) -> nodes.section:
     return nodes.section("", nodes.title("", title), ids=[name])
 
 
-def _take_numbers(env, docname, document):
+def _take_numbers(env: BuildEnvironment, docname: str, document: nodes.document) -> None:
     """Write the numbers that Sphinx has given to a document's sections and captions into it.
 
     Sphinx gives them where a toctree is `numbered` and where `numfig` is set, and its references print them. Its list
@@ -119,20 +136,20 @@ def _take_numbers(env, docname, document):
             section["place"] = number
             _prefix(section, ".".join(map(str, number)))
     for kind, numbers in env.toc_fignumbers.get(docname, {}).items():
-        for caption in list(document.findall(lambda node: isinstance(node, (nodes.caption, nodes.title)))):
-            name = next(iter(caption.parent.get("ids", [])), None)
+        for caption in [node for node in document.findall(nodes.Element) if isinstance(node, (nodes.caption, nodes.title))]:
+            name = next(iter(caption.parent.get("ids", [])), "")
             if name in numbers:
                 _number_caption(caption, env.config.numfig_format[kind] % ".".join(map(str, numbers[name])))
 
 
-def nearest(node, kind):
+def nearest[Kind: nodes.Node](node: nodes.Node | None, kind: type[Kind] | tuple[type[Kind], ...]) -> Kind | None:
     """Return the nearest node of a kind that holds a node, or the node itself where it is of that kind, or nothing."""
     while node is not None and not isinstance(node, kind):
         node = node.parent
     return node
 
 
-def document_of(node):
+def document_of(node: nodes.Node | None) -> str:
     """Return the name of the document that a node comes from, or nothing for the root document and what the builder adds."""
     while node is not None and not isinstance(node, nodes.section):
         node = node.parent
@@ -156,11 +173,11 @@ class Assembled:
     # The title of the document with all that stands in it. A book has it on its cover, so its tree holds it no longer.
     heading: nodes.title
     # The new names of targets, by their document and their old name.
-    renamed: dict
+    renamed: dict[tuple[str, str], str]
     faults: list[Fault]
 
 
-def assemble(builder):
+def assemble(builder: BookBuilder) -> Assembled:
     """Return the whole PDF as one tree.
 
     The root document comes first, without its toctrees. Each chapter follows as a top-level section of its own, so
@@ -180,7 +197,7 @@ def assemble(builder):
         )  # fmt: skip
         front = _new_section(builder.project, "book-title")
     _gather(tree, front)
-    heading = front.next_node(nodes.title)
+    heading = title_of(front)
     front["classes"].append("front")
     front["ids"].append(f"document-{config.root_doc}")
     names = front["ids"]
@@ -190,12 +207,12 @@ def assemble(builder):
         lead["classes"].append("lead")
     _take_toctrees(tree)
     chapters = []
-    taken = {name for node in tree.findall(nodes.Element) for name in node.get("ids", [])}
-    renamed = {}
+    taken = _names_in(tree)
+    renamed: dict[tuple[str, str], str] = {}
     # A page that two toctrees name is printed once. A chapter and a part of the book keep their own places.
     placed = {config.root_doc, *parts.values(), *(name for _, names in toctrees for name in names)}
 
-    def read(docname):
+    def read(docname: str) -> tuple[nodes.document, nodes.section]:
         """Return a document whose section holds the pages below it as sections, and that section.
 
         These pages follow the whole text of the page that names them. Text behind them would look like a part of the
@@ -224,17 +241,17 @@ def assemble(builder):
                     placed.add(name)
                     section += read(name)[0].children
         below = [index for index, child in enumerate(section.children) if isinstance(child, nodes.section)]
-        ordered = sorted((section[index] for index in below), key=lambda child: child.get("place", ()))
+        ordered = sorted(_sections(section), key=lambda child: child.get("place", ()))
         for index, child in zip(below, ordered, strict=True):
             section.children[index] = child
         return document, section
 
-    def inline(docname):
+    def inline(docname: str) -> tuple[addnodes.start_of_file, nodes.section]:
         """Return a document as a part of the tree, and its section."""
         document, section = read(docname)
         return addnodes.start_of_file("", *document.children, docname=docname), section
 
-    def add_part(kind, place=None):
+    def add_part(kind: str, place: int | None = None) -> None:
         """Put one of the book's own parts into the tree, where the project has written it."""
         if kind not in parts:
             return
@@ -297,7 +314,7 @@ def assemble(builder):
     )
 
 
-def _one_alphabet(section):
+def _one_alphabet(section: nodes.section) -> None:
     """Bring all entries of a glossary that is divided by subjects into one alphabet.
 
     On a screen a reader searches for a term. On paper they look it up by its first letter, and they can't know under
@@ -310,24 +327,41 @@ def _one_alphabet(section):
     entries = [entry for listing in listings for entry in listing.children]
     for subject in subjects:
         section.remove(subject)
-    together = nodes.definition_list("", *sorted(entries, key=lambda entry: sort_key(entry.next_node(nodes.term).astext())), classes=["glossary"])
+    together = nodes.definition_list("", *sorted(entries, key=lambda entry: sort_key(term_of(entry).astext())), classes=["glossary"])
     section += addnodes.glossary("", together)
 
 
-def sort_key(text):
+def term_of(entry: nodes.Node) -> nodes.term:
+    """Return the first term of an entry of the glossary."""
+    term = entry.next_node(nodes.term)
+    assert term is not None
+    return term
+
+
+def sort_key(text: str) -> str:
     """Return a text without its capitals and without the marks on its letters, as an alphabet orders it."""
     letters = unicodedata.normalize("NFD", text.casefold())
     return "".join(letter for letter in letters if not unicodedata.combining(letter))
 
 
-def _distinct_names(document, docname, taken, renamed):
+def _names_in(tree: nodes.document) -> set[str]:
+    """Return the names of all targets in a tree."""
+    names: set[str] = set()
+    for node in tree.findall(nodes.Element):
+        names.update(node.get("ids", []))
+    return names
+
+
+def _distinct_names(
+    document: nodes.document, docname: str, taken: set[str], renamed: dict[tuple[str, str], str]
+) -> None:
     """Rename every target of a document whose name an earlier part of the PDF already uses.
 
     Each document numbers its unnamed targets from "id1", and two documents may name a section alike. On one page
     such names collide, and a link would lead to the first of them. `renamed` keeps the new name by document and
     old name, for the links that come from other documents.
     """
-    own = {name for node in document.findall(nodes.Element) for name in node.get("ids", [])}
+    own = _names_in(document)
     local = {}
     for name in sorted(own & taken):
         fresh = (f"{name}-{number}" for number in itertools.count(2))
@@ -341,7 +375,7 @@ def _distinct_names(document, docname, taken, renamed):
             node["refid"] = local[node["refid"]]
         if node.get("backrefs"):
             node["backrefs"] = [local.get(name, name) for name in node["backrefs"]]
-    taken.update(name for node in document.findall(nodes.Element) for name in node.get("ids", []))
+    taken |= _names_in(document)
     renamed.update({(docname, name): fresh for name, fresh in local.items()})
 
 
@@ -353,7 +387,9 @@ class TermNote:
     term: str
 
 
-def term_notes(env, chapters, front=None):
+def term_notes(
+    env: BuildEnvironment, chapters: list[Chapter], front: nodes.section | None = None
+) -> dict[str, TermNote]:
     """Give each chapter a short note on every glossary term that it uses, and mark the term's first use.
 
     The note is the first sentence of the glossary's entry. It stands before the block that uses the term first, and the
@@ -362,16 +398,17 @@ def term_notes(env, chapters, front=None):
     Return each term's first note, by the term's own name.
     """
     labels = {label: docname for (kind, _), (docname, label) in env.domains.standard_domain.objects.items() if kind == "term"}
-    entries = {}
+    entries: dict[str, dict[str, tuple[nodes.term, nodes.definition]]] = {}
     printed = {section["docname"] for chapter in chapters for section in chapter.section.findall(nodes.section)}
     printed.update(env.config.book_parts.values())
-    notes_at = {}
+    notes_at: dict[str, TermNote] = {}
 
-    def entry(label):
+    def entry(label: str) -> tuple[nodes.term, nodes.definition] | None:
         if not entries.get(labels[label]):
             found = {}
             for term in env.get_doctree(labels[label]).findall(nodes.term):
                 definition = term.parent.next_node(nodes.definition)
+                assert definition is not None
                 for identifier in term["ids"]:
                     found[identifier] = (term, definition)
             entries[labels[label]] = found
@@ -407,14 +444,15 @@ def term_notes(env, chapters, front=None):
     return notes_at
 
 
-def first_above(note):
+def first_above(note: nodes.Element) -> str | None:
     """Return the name of the first of the headings that stand right above a note, or nothing where text parts them from it."""
-    found, node = None, note
+    found: str | None = None
+    node = note
     while isinstance(node.parent, nodes.section):
         above = node.parent.children[: node.parent.index(node)]
         # The title of a chapter begins a page of its own kind.
         if not isinstance(node.parent.parent, nodes.section) or any(
-            not isinstance(other, nodes.title) and "term-note" not in other.get("classes", []) for other in above
+            not isinstance(other, nodes.title) and "term-note" not in getattr(other, "attributes", {}).get("classes", []) for other in above
         ):
             break
         node = node.parent
@@ -422,10 +460,10 @@ def first_above(note):
     return found
 
 
-def _first_sentence(definition):
+def _first_sentence(definition: nodes.definition) -> list[nodes.Node]:
     """Return the first sentence of a glossary entry as plain text with its code kept as code."""
     paragraph = definition.next_node(nodes.paragraph)
-    kept = []
+    kept: list[nodes.Node] = []
     for child in paragraph.children if paragraph is not None else []:
         if isinstance(child, nodes.literal):
             kept.append(nodes.literal("", child.astext()))
@@ -439,7 +477,7 @@ def _first_sentence(definition):
     return kept
 
 
-def repair_links(tree, renamed, moved):
+def repair_links(tree: nodes.document, renamed: dict[tuple[str, str], str], moved: dict[str, str]) -> None:
     """Make every link inside the PDF lead to its target.
 
     Sphinx 9.2 writes a link to another document as "#document-<name>#<target>", which no reader can follow. A link
@@ -478,7 +516,7 @@ def repair_links(tree, renamed, moved):
             reference.replace_self(reference.children)
 
 
-def formula_faults(tree, folder):
+def formula_faults(tree: nodes.Element, folder: Path) -> list[Fault]:
     """Return a fault for each formula, since the package has nothing that draws one."""
     return [
         Fault(
@@ -490,7 +528,9 @@ def formula_faults(tree, folder):
     ]
 
 
-def number(env, config, words, front, chapters):
+def number(
+    env: BuildEnvironment, config: Config, words: dict[str, str], front: nodes.section | None, chapters: list[Chapter]
+) -> None:
     """Number the chapters, their sections, and the figures and tables that have a caption.
 
     Where the project already lets Sphinx number its sections or figures, those numbers stand in the tree by now.
@@ -502,12 +542,13 @@ def number(env, config, words, front, chapters):
                 _prefix(section, f"{chapter.number}.{index}")
     if config.numfig:
         return
-    for chapter, section in [(None, front)] + [(chapter, chapter.section) for chapter in chapters]:
-        if section is None:
-            continue
-        lead = f"{section.get('number') or chapter.number}-" if chapter else ""
+    leads = [("", front)] if front is not None else []
+    leads += [(f"{chapter.section.get('number') or chapter.number}-", chapter.section) for chapter in chapters]
+    for lead, section in leads:
         counts = {"figure": 0, "table": 0}
-        for node in section.findall(lambda node: isinstance(node, (nodes.figure, nodes.table))):
+        for node in section.findall(nodes.Element):
+            if not isinstance(node, (nodes.figure, nodes.table)):
+                continue
             kind = "figure" if isinstance(node, nodes.figure) else "table"
             caption = node.next_node(nodes.caption if kind == "figure" else nodes.title)
             if caption is None or caption.parent is not node:
@@ -516,37 +557,39 @@ def number(env, config, words, front, chapters):
             _number_caption(caption, f"{words[kind]} {lead}{counts[kind]}")
 
 
-def _number_caption(caption, label):
+def _number_caption(caption: nodes.Element, label: str) -> None:
     caption.insert(0, nodes.inline("", label, classes=["caption-number"]))
     caption.insert(1, nodes.Text(" "))
 
 
-def _sections(section):
+def _sections(section: nodes.Element) -> list[nodes.section]:
     return [child for child in section.children if isinstance(child, nodes.section)]
 
 
-def _pages_below(section):
+def _pages_below(section: nodes.section) -> list[nodes.section]:
     """Return the sections that are pages of their own on a website, where the page of this section names them."""
     return [child for child in _sections(section) if child.get("docname") != section.get("docname")]
 
 
-def _prefix(section, label):
+def _prefix(section: nodes.section, label: str) -> None:
     """Give a section a number, which the contents and the heads of the pages show as well."""
     section["number"] = label
-    title = section.next_node(nodes.title)
+    title = title_of(section)
     # The space stands inside the number and does not break, so that a bookmark keeps it where the number has a line of
     # its own on the page.
     title.insert(0, nodes.inline("", f"{label}\u00a0", classes=["section-number"]))
 
 
-def contents_section(title):
+def contents_section(title: str) -> nodes.section:
     """Return the section that holds the contents, with its title alone."""
     section = _new_section(title, CONTENTS_ANCHOR)
     section["classes"].append("contents-page")
     return section
 
 
-def fill_contents(section, chapters, captions, sections):
+def fill_contents(
+    section: nodes.section, chapters: list[Chapter], captions: list[str], sections: list[nodes.section]
+) -> None:
     """List every chapter with its sections and the pages below it, each with a place for its page's number.
 
     Number, title and page are one link, so that its words alone say where it leads. The chapters of each toctree stand
@@ -554,23 +597,23 @@ def fill_contents(section, chapters, captions, sections):
     parts, or the sections of a report. Those before the chapters stand in the first group, the others in the last.
     """
 
-    def line(anchor, label, title):
+    def line(anchor: str, label: str, title: str) -> str:
         number = f'<span class="section-number">{escape(label)}</span> ' if label else ""
         return (
             f'<a class="contents-line" href="#{escape(anchor)}">{number}<span class="contents-title">{escape(title)}</span> '
             f'<span class="page-number" data-page-of="{escape(anchor)}"></span></a>'
         )
 
-    def item(section, below, kind=""):
+    def item(section: nodes.section, below: list[nodes.section], kind: str = "") -> str:
         """Return the line of a section, with the lines of some sections below it and of the pages below those."""
         inner = "".join(item(child, _pages_below(child)) for child in below)
         own = line(section["ids"][0], section.get("number", ""), plain_title(section))
         return f"<li{kind}>{own}{inner and f'<ul>{inner}</ul>'}</li>"
 
-    def entry(section, below):
+    def entry(section: nodes.section, below: list[nodes.section]) -> str:
         return item(section, below, ' class="contents-chapter"')
 
-    def plain(section):
+    def plain(section: nodes.section) -> str:
         return entry(section, _pages_below(section))
 
     groups = [
@@ -588,7 +631,7 @@ def fill_contents(section, chapters, captions, sections):
     section.insert(1, nodes.raw("", f'<nav class="contents">{"".join(lines)}</nav>', format="html"))
 
 
-def title_words(title, explained=True):
+def title_words(title: nodes.Element, explained: bool = True) -> str:
     """Return the words of a heading, a caption or a term as the page shows them, with its number.
 
     `explained` says whether the explanations of abbreviations count, which this package has added.
@@ -596,28 +639,28 @@ def title_words(title, explained=True):
     return _shown(title.children, explained)
 
 
-def plain_title(section):
+def plain_title(section: nodes.section) -> str:
     """Return the words of a section's title without its number."""
-    return _without_number(section.next_node(nodes.title))
+    return _without_number(title_of(section))
 
 
-def _without_number(title):
+def _without_number(title: nodes.Element) -> str:
     return _shown(child for child in title.children if not (isinstance(child, nodes.inline) and "section-number" in child["classes"]))
 
 
-def title_pieces(title):
+def title_pieces(title: nodes.Element) -> list[str]:
     """Return the words of a heading in pieces, parted where the page shows a picture or the mark of a footnote."""
     return [piece for piece in _shown(title.children, gap="\0").split("\0") if piece.strip()]
 
 
-def _shown(children, explained=True, gap=""):
+def _shown(children: Iterable[nodes.Node], explained: bool = True, gap: str = "") -> str:
     """Return the words of some parts of a heading. A browser shows nothing for a tag, and a space where a line breaks.
 
     The mark of a footnote belongs to its place in the text alone, and a list has the description of a picture in its place.
     `gap` stands for both where it is given.
     """
 
-    def words(node):
+    def words(node: nodes.Node) -> str:
         if isinstance(node, nodes.raw):
             # What the builder has added itself, such as the page of a reference, has no source.
             return unescape(_TAG.sub("", _LINE_BREAK.sub(" ", node.astext()))) if node.source and "html" in node["format"] else ""
@@ -631,7 +674,7 @@ def _shown(children, explained=True, gap=""):
     return re.sub(r"[ \n]+", " ", "".join(map(words, children))).strip()
 
 
-def explain_abbreviations(tree, title):
+def explain_abbreviations(tree: nodes.document, title: nodes.title) -> None:
     """Write the explanation of each abbreviation in brackets behind its first use, as Sphinx's own LaTeX writer does.
 
     An abbreviation with two meanings is explained once for each. The words go into the tree, because the contents, the
@@ -647,7 +690,7 @@ def explain_abbreviations(tree, title):
             node.parent.insert(node.parent.index(node) + 1, nodes.inline("", f" ({meaning[1]})", classes=["explanation"]))
 
 
-def warn_of_marks(title):
+def warn_of_marks(title: nodes.title) -> None:
     """Warn of what the title of the document can't show, because it is printed as plain words."""
     for kind, named in ((nodes.footnote_reference, "the mark of a footnote"), (nodes.image, "a picture")):
         if title.next_node(kind) is not None:

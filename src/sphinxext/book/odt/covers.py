@@ -4,11 +4,12 @@ from itertools import zip_longest
 from xml.sax.saxutils import escape
 
 from sphinxext.book.odt.look import encode
+from sphinxext.book.odt.page import Element
 from sphinxext.book.odt.pieces import Letters, holders_of, written
 from sphinxext.book.odt.sentences import Sentences
 
 
-def foot_of(cover):
+def foot_of(cover: Element) -> list[tuple[Element | None, ...]]:
     """Return the elements at the foot of the front cover by their lines: a version or a date, and beside it a part of the
     address, where there is one."""
     edition, address = (sum((one.elements for one in cover.find(name=name)), []) for name in ("edition", "cover-address"))
@@ -18,19 +19,19 @@ def foot_of(cover):
 class Covers(Sentences):
     """The parts of a document around its chapters."""
 
-    def _title(self, element, style="Title"):
+    def _title(self, element: Element, style: str = "Title") -> None:
         title = element.find("h1")[0]
         self.pending += self.anchors(element) + self.anchors(title)
         self.put(style, self.inline(title.children), "text:h", ' text:outline-level="1" text:is-list-header="true"')
 
-    def title_block(self, element):
+    def title_block(self, element: Element) -> None:
         self._title(element)
         for one in element.find("p"):
             subtitle = "subtitle" in one.classes
             lines = [one.children] if subtitle else [line.children for line in one.elements]
             self.put("Subtitle" if subtitle else "Edition", "<text:line-break/>".join(map(self.inline, lines)))
 
-    def front_cover(self, element):
+    def front_cover(self, element: Element) -> None:
         drawn = "cover-drawn" in element.classes
         self.pending += "".join(self.picture(image, "Cover drawing", 'text:anchor-type="paragraph" svg:x="12mm" svg:y="72mm"') for image in element.find("img"))
         cells = [["" if one is None else self._link(one, Letters(label=True)) if one.tag == "a" else escape(one.text()) for one in line] for line in foot_of(element)]
@@ -45,7 +46,7 @@ class Covers(Sentences):
         for one in element.find(name="subtitle"):
             self.put("Subtitle", self.inline(one.children))
 
-    def rights(self, element):
+    def rights(self, element: Element) -> None:
         for number, one in enumerate(element.find("p")):
             style = "Rights heading" if "rights-name" in one.classes else "Rights"
             beside, code = any("rights-online" in around.classes for around in holders_of(one)), ""
@@ -58,7 +59,7 @@ class Covers(Sentences):
                 style = "First line of the rights"
             self.put(style, code + self.inline(one.children, Letters(label=True, heavy="rights-name" in one.classes)))
 
-    def back_cover(self, element):
+    def back_cover(self, element: Element) -> None:
         self.pending += self.anchors(element)
         drawn = "cover-drawn" in element.classes
         # LibreOffice leaves what hangs on an empty paragraph out of the order in which a PDF is read, so the drawing hangs on

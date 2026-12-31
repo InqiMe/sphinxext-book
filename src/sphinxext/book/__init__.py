@@ -3,15 +3,22 @@
 Switch it on with ``extensions = ["sphinxext.book"]`` and print with ``sphinx-build -M book <source> <build>``.
 """
 
+from __future__ import annotations
+
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from sphinxext.book.builder import BookBuilder, add_notebook_outputs
 from sphinxext.book.settings import SETTINGS
 
+if TYPE_CHECKING:
+    from sphinx.application import Sphinx
+    from sphinx.util.typing import ExtensionMetadata
+
 __version__ = "0.1.0"
 
 
-def setup(app):
+def setup(app: Sphinx) -> ExtensionMetadata:
     """Register the builder, its theme and its settings."""
     app.add_builder(BookBuilder)
     app.connect("config-inited", add_notebook_outputs)

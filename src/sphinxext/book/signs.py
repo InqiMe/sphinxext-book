@@ -5,13 +5,14 @@ A browser draws such a sign in any typeface that the machine has. Where there is
 
 import functools
 import unicodedata
+from pathlib import Path
 
 from docutils import nodes
 from fontTools.ttLib import TTFont
 from sphinx.util import logging
 
 from sphinxext.book import drawings
-from sphinxext.book.faults import place
+from sphinxext.book.faults import Passage, place
 from sphinxext.book.forms import FACES, FONTS
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ COLOURED = "\ufe0f"
 
 
 @functools.cache
-def _held():
+def _held() -> tuple[set[int], set[int]]:
     """Return the numbers of the signs that Iosevka holds, and of those that every text of the book can show.
 
     Each text falls back on Iosevka, which is the typeface of the code. A sign counts only where every cut has it.
@@ -34,17 +35,17 @@ def _held():
     return code, code | others
 
 
-def _is_drawn(sign):
+def _is_drawn(sign: str) -> bool:
     """Say whether a sign is one that anything is drawn for. The others join words, part them or only take room."""
     return unicodedata.category(sign) not in ("Cc", "Cf", "Zs", "Zl", "Zp") and not 0xFE00 <= ord(sign) <= 0xFE0F
 
 
-def plain(words):
+def plain(words: str) -> str:
     """Return words with the plain signs of the typefaces in place of the coloured ones."""
     return words.translate(str.maketrans({**PLAIN, COLOURED: None}))
 
 
-def settle_signs(tree, folder, others):
+def settle_signs(tree: nodes.document, folder: Path, others: list[Passage]) -> dict[str, list[str]]:
     """Put plain signs in place of coloured ones, warn of what isn't in the typefaces, and return the places of the latter.
 
     A sign that stands in many places gets one warning, which names the first of them. A drawing keeps all its signs.
@@ -52,9 +53,10 @@ def settle_signs(tree, folder, others):
     prints them has to make them plain.
     """
     code, all_ = _held()
-    replaced, foreign = {}, {}
+    replaced: dict[str, list[nodes.Element | str]] = {}
+    foreign: dict[str, list[nodes.Element | str]] = {}
 
-    def look(words, held, block):
+    def look(words: str, held: set[int], block: nodes.Element | str) -> None:
         for sign in words:
             if sign in PLAIN:
                 replaced.setdefault(sign, []).append(block)
@@ -94,13 +96,13 @@ def settle_signs(tree, folder, others):
     }
 
 
-def _is_code(node):
+def _is_code(node: nodes.Element) -> bool:
     while node is not None and not isinstance(node, (nodes.literal, nodes.literal_block)):
         node = node.parent
     return node is not None
 
 
-def _more(blocks):
+def _more(blocks: list[nodes.Element | str]) -> str:
     """Return the words that say in how many other places a sign stands."""
     if len(blocks) == 1:
         return ""

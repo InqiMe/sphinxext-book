@@ -2,7 +2,9 @@
 
 import base64
 import re
+from abc import ABC, abstractmethod
 from collections import defaultdict
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -22,7 +24,9 @@ from sphinxext.book.odt.pieces import (
     STRONG,
     WITHOUT_WORDS,
     Letters,
+    OpenList,
     Paragraph,
+    Place,
     holders_of,
     span,
     tick_of,
@@ -39,10 +43,14 @@ _OTHER_LETTERS = {
 _OTHER_LETTERS |= {"s": _OTHER_LETTERS["del"], "strike": _OTHER_LETTERS["del"], "ins": _OTHER_LETTERS["u"]}
 
 
-class Sentences:
+class Sentences(ABC):
     """What is written so far, and everything that a paragraph needs."""
 
-    def __init__(self, page, styles):
+    # Whether the document is a book with covers, and the language of its text.
+    covers: bool
+    language: str
+
+    def __init__(self, page: Element, styles: look.Look) -> None:
         """Take the root of the page's tree, and the styles of the document."""
         self.page, self.look = page, styles
         self.body = page.find("body")[0]
@@ -50,13 +58,17 @@ class Sentences:
         self.contents = self._part("book-contents", "nav")
         self.filled_in = [*self.contents, *self._part("book-index", "div", "index")]
         # The paragraphs and the elements around them, the styles of the tables, and the lists that are open.
-        self.out, self.automatic, self.lists = [], [], []
+        self.out: list[Paragraph | str] = []
+        self.automatic: list[str] = []
+        self.lists: list[OpenList] = []
         # How many things have got a name, the names that wait for a paragraph, and the names that are written.
-        self.count, self.pending, self.written = 0, "", set()
+        self.count, self.pending = 0, ""
+        self.written: set[str] = set()
         # Whether the words before the next ones end with a space, so that no space is written twice.
         self.after_space = True
         # The numbers of the headings and of the captions as LibreOffice counts them.
-        self.numbers, self.captions, self.numbered = [0] * 6, defaultdict(int), False
+        self.numbers, self.numbered = [0] * 6, False
+        self.captions: defaultdict[str, int] = defaultdict(int)
         # Whether the next paragraph begins a page.
         self.new_page = False
         # Whether the next paragraph stands below the contents of a report.
@@ -66,12 +78,16 @@ class Sentences:
         self.notes = {one.attributes["id"]: one for one in page.find(name="term-note")}
         self.waiting = dict(self.notes)
         # The numbers of headings that LibreOffice counts, by the identities of their elements.
-        self.counted = set()
+        self.counted: set[int] = set()
         # The pictures that LibreOffice has got, by the identities of their elements.
-        self.drawn = set()
+        self.drawn: set[int] = set()
         self._read_targets()
 
-    def _part(self, name, tag, kind=None):
+    @abstractmethod
+    def blocks(self, children: Sequence[Element | str], place: Place) -> None:
+        """Add the blocks among some children, such as those of a cell. The class that knows every block does it."""
+
+    def _part(self, name: str, tag: str, kind: str | None = None) -> list[Element]:
         """Return the first element of a tag and a class in the section that has a name, on itself or on its title, as a list."""
         for one in self.page.walk():
             if one.attributes.get("id") == name:
@@ -79,20 +95,20 @@ class Sentences:
                 return section.find(tag, kind)[:1]
         return []
 
-    def _read_targets(self):
+    def _read_targets(self) -> None:
         """Find the places that need a bookmark, because a link or a page number leads there, and the entries of the index."""
         listed = {id(link) for part in self.filled_in for link in part.find("a")}
         links = [one.attributes.get("href", "") for one in self.page.find("a") if id(one) not in listed]
         self.targets = {link[1:] for link in links if link.startswith("#")}
         self.targets |= {one.attributes["data-page-of"] for one in self.page.find(name="page-of") if self.is_page_number(one)}
-        self.entries = defaultdict(list)
+        self.entries: defaultdict[str, list[tuple[str, bool]]] = defaultdict(list)
         for entry in [entry for part in self.filled_in for entry in part.find(name="index-entry")]:
             words = entry.text()[: entry.text().index(", " + entry.find("a")[0].text())]
             for link in entry.find("a"):
                 self.entries[link.attributes["href"][1:]].append((" ".join(words.split()), "index-main" in link.classes))
 
 
-    def anchors(self, element):
+    def anchors(self, element: Element) -> str:
         """Return the bookmark and the index entries of an element's name."""
         name, found = element.attributes.get("id"), ""
         if name is None or name in self.written:
@@ -105,16 +121,16 @@ class Sentences:
         self.written.add(name)
         return found
 
-    def all_anchors(self, element):
+    def all_anchors(self, element: Element) -> str:
         """Return those of an element and of everything inside it, for what is written by its words alone."""
         return "".join(map(self.anchors, element.walk()))
 
-    def inline(self, children, letters=PLAIN):
+    def inline(self, children: Sequence[Element | str], letters: Letters = PLAIN) -> str:
         """Return the children of a paragraph as ODF."""
         self.after_space = True
         return "".join(self._pieces(children, letters)).rstrip(" ")
 
-    def _pieces(self, children, letters):
+    def _pieces(self, children: Sequence[Element | str], letters: Letters) -> Iterator[str]:
         for child in children:
             if isinstance(child, str):
                 yield self._words(child, letters)
@@ -122,7 +138,7 @@ class Sentences:
             yield self.anchors(child)
             yield from self._piece(child, letters)
 
-    def _words(self, text, letters):
+    def _words(self, text: str, letters: Letters) -> str:
         words = re.sub(r"[ \n\t\r\f]+", " ", text)
         if self.after_space:
             words = words.lstrip(" ")
@@ -136,7 +152,7 @@ class Sentences:
         )  # fmt: skip
         return span(style, escape(words))
 
-    def _piece(self, child, letters):
+    def _piece(self, child: Element, letters: Letters) -> Iterator[str]:
         """Yield one element of a paragraph as ODF."""
         tag, classes = child.tag, child.classes
         language = child.attributes.get("lang", "")
@@ -182,16 +198,16 @@ class Sentences:
         else:
             yield from self._pieces(child.children, letters)
 
-    def is_page_number(self, element):
+    def is_page_number(self, element: Element) -> bool:
         """Say whether an element is the number of a page, which LibreOffice counts anew. Raw HTML can use that name too."""
         return "page-of" in element.classes and element.attributes.get("data-page-of") in self.places
 
-    def _link(self, child, letters):
+    def _link(self, child: Element, letters: Letters) -> str:
         inside = "".join(self._pieces(child.children, letters))
         begin = self.begin_of_link(child)
         return f"{begin}{inside}</text:a>" if begin and inside else inside
 
-    def begin_of_link(self, child):
+    def begin_of_link(self, child: Element) -> str:
         """Return the tag that begins a link, or nothing where an element leads nowhere."""
         address = child.attributes.get("href", "")
         if not address or (address.startswith("#") and address[1:] not in self.places):
@@ -200,14 +216,14 @@ class Sentences:
         style = "Internet Link"
         if "first-use" in child.classes:
             style = "Term"
-        elif child.find(name="std-term") or child.parent.classes & {"cover-address"}:
+        elif child.find(name="std-term") or child.holder.classes & {"cover-address"}:
             style = "Quiet link"
         elif unquote(words).rstrip("/") == unquote(address).rstrip("/"):
             style = "Address"
         named = encode(style)
         return f'<text:a xlink:type="simple"{attributes({"xlink:href": address})} text:style-name="{named}" text:visited-style-name="{named}">'
 
-    def _caption_number(self, child):
+    def _caption_number(self, child: Element) -> str:
         """Return the number of a figure or a table, as a field that counts where LibreOffice counts as the page does."""
         words, self.after_space = " ".join(child.text().split()), True
         name, _, number = words.rpartition(" ")
@@ -219,7 +235,13 @@ class Sentences:
             return span("Caption number", f"{escape(name)} {counted}") + "\u2002"
         return span("Caption number", escape(words)) + "\u2002"
 
-    def picture(self, image, style="Drawing", place='text:anchor-type="as-char"', size=None):
+    def picture(
+        self,
+        image: Element,
+        style: str = "Drawing",
+        place: str = 'text:anchor-type="as-char"',
+        size: tuple[float, float] | None = None,
+    ) -> str:
         """Return a picture at the size that it has on the page, with the words that describe it."""
         self.count += 1
         self.drawn.add(id(image))
@@ -233,17 +255,18 @@ class Sentences:
         )
 
     @staticmethod
-    def data_of(image):
+    def data_of(image: Element) -> tuple[str, bytes]:
         """Return the kind of a picture, where its address says that or its bytes are a drawing, and its bytes."""
         address = image.attributes["src"]
         kind, data = embedded(address) or ("", Path(unquote(urlsplit(address).path)).read_bytes())
         drawn = drawing_in(data)
         return (kind, data) if drawn is None else (SVG, drawn)
 
-    def _note(self, mark):
+    def _note(self, mark: Element) -> str:
         """Return the frame of a note, which hangs on the sign behind it. The browser has left a mark there."""
         note = self.waiting.pop(mark.attributes["data-note"])
-        term, *rest = note.find("p")[0].children
+        paragraph = note.find("p")[0]
+        term, rest = paragraph.elements[0], paragraph.children[1:]
         before = self.after_space
         words = written("Marginalia term", self.anchors(note) + self.anchors(term) + self.inline(term.children, Letters(label=True, heavy=True)))
         words += written("Marginalia", self.inline(rest, Letters(label=True)))
@@ -252,7 +275,7 @@ class Sentences:
         down = float(mark.attributes["data-down"])
         return self.frame("Marginalia", NOTE, words, f' svg:y="{-down:.1f}pt"', "char")
 
-    def frame(self, style, width, inside, more="", anchor="paragraph"):
+    def frame(self, style: str, width: float, inside: str, more: str = "", anchor: str = "paragraph") -> str:
         self.count += 1
         return (
             f'<draw:frame draw:style-name="{encode(style)}" draw:name="{style} {self.count}" text:anchor-type="{anchor}" svg:width="{width}mm"{more}>'
@@ -261,12 +284,12 @@ class Sentences:
 
     # Whole paragraphs.
 
-    def put(self, style, inside, tag="text:p", more="", place=IN_TEXT):
+    def put(self, style: str, inside: str, tag: str = "text:p", more: str = "", place: Place = IN_TEXT) -> None:
         """Add a paragraph with the names that wait for one."""
         self.out.append(Paragraph(style, self.pending + inside, tag, more, place.cell))
         self.pending = ""
 
-    def style(self, name, place, element=None):
+    def style(self, name: str, place: Place, element: Element | None = None) -> str:
         """Return the name of a style for a block at its place. A style for each such difference keeps the document easy to change."""
         if place.box:
             bar, ground, ink = BOXES[place.box]
@@ -292,7 +315,7 @@ class Sentences:
             name = self.look.derive(name, "from right to left", {"style:writing-mode": "rl-tb", "fo:text-align": "right"})
         return name
 
-    def end_group(self, begin):
+    def end_group(self, begin: int) -> None:
         """Give the last paragraph of a list, a quotation or a box the space that parts two paragraphs of the text."""
         if len(self.out) == begin:
             return
@@ -300,30 +323,30 @@ class Sentences:
         if last is not None and not last.cell:
             last.style = self.look.derive(last.style, "the last one", {"fo:margin-bottom": f"{BLANK}pt", "fo:keep-with-next": "auto"})
 
-    def high_enough(self, style, children):
+    def high_enough(self, style: str, children: Sequence[Element | str]) -> str:
         """Return the name of a style whose lines are as high as the pictures among the children of its paragraph."""
         if not any(isinstance(one, Element) and (one.tag == "img" or one.find("img")) for one in children):
             return style
         return self.look.derive(style, "with a picture", {"fo:line-height": "auto", "style:line-height-at-least": "15.75pt"})
 
-    def paragraph(self, children, place, element=None, base=None):
+    def paragraph(
+        self, children: Sequence[Element | str], place: Place, element: Element | None = None, base: str | None = None
+    ) -> None:
         """Add a paragraph. A formula or a picture with a line of its own parts it."""
         base = base or place.base
         letters = Letters(label=place.label or base in OF_LABELS, heavy=base in HEAVY, size=9.5 if base == "Glossary text" else 10)
-        run = []
+        run: list[Element | str] = []
 
-        def flush(style=base):
+        def flush(style: str = base) -> None:
             if any(not isinstance(one, str) or one.strip() for one in run):
                 self.put(self.high_enough(self.style(style, place, element), run), self.inline(run, letters), place=place)
             run.clear()
 
         for child in children:
-            pictures = [one for one in child.walk() if one.tag == "img"] if isinstance(child, Element) else []
-            alone = pictures[0] if len(pictures) == 1 and "data-block" in pictures[0].attributes else None
             if isinstance(child, Element) and "formula" in child.classes:
                 flush("Text body before formula" if base == "Text body" else base)
                 self.put(self.style("Line of a formula", place), escape(" ".join(child.text().split())), place=place)
-            elif alone is not None and not child.text().strip():
+            elif isinstance(child, Element) and (alone := _picture_alone(child)) is not None:
                 flush()
                 self.pending += self.anchors(child)
                 self.place_picture(child, alone, place, "Place of a picture")
@@ -331,7 +354,7 @@ class Sentences:
                 run.append(child)
         flush()
 
-    def place_picture(self, holder, image, place, style):
+    def place_picture(self, holder: Element, image: Element, place: Place, style: str) -> None:
         """Add a paragraph that holds one picture, which can be a link."""
         drawn = self.anchors(image) if image is not holder else ""
         drawn += self.picture(image)
@@ -343,3 +366,8 @@ class Sentences:
             name = self.look.derive(name, "wide", {"fo:margin-right": f"-{look.BESIDE}mm"})
         self.put(name, drawn, place=place)
 
+
+def _picture_alone(element: Element) -> Element | None:
+    """Return the picture of an element that shows nothing else, where the picture has a line of its own."""
+    pictures = [one for one in element.walk() if one.tag == "img"]
+    return pictures[0] if len(pictures) == 1 and "data-block" in pictures[0].attributes and not element.text().strip() else None

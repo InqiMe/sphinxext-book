@@ -71,7 +71,7 @@ def prepare(builder: BookBuilder) -> Prepared:
     # The notes repeat words of the glossary, and those are checked and linked below like all others.
     notes = structure.term_notes(builder.env, chapters, front)
     # The title of a book stands on its cover and no longer in the tree.
-    shown = [assembled.heading, tree] if form.covers else [tree]
+    shown: list[nodes.Element] = [assembled.heading, tree] if form.covers else [tree]
 
     # What can't be printed leaves the tree, and each picture that stays has its description after that.
     picture_faults = drawings.settle_pictures(tree, folder, config.book_odt)
@@ -201,10 +201,11 @@ def _name_sided(tree: nodes.document) -> set[str]:
 def _name_blocks_beside_notes(tree: nodes.document) -> list[Note]:
     """Give a name to each block beside which a note stands, if it has none, and return the notes."""
     notes: list[Note] = []
-    for note in tree.findall(lambda node: isinstance(node, nodes.container) and "term-note" in node["classes"]):
+    for note in [node for node in tree.findall(nodes.container) if "term-note" in node["classes"]]:
         block = note.next_node(
             lambda node: "term-note" not in getattr(node, "attributes", {}).get("classes", []), descend=False, siblings=True
         )
+        assert isinstance(block, nodes.Element)
         if not block["ids"]:
             # A second name would be written as an element of its own, and a page could end behind that.
             block["ids"].append(f"beside-{len(notes) + 1}")
@@ -218,7 +219,7 @@ def _headings(
     """Return the headings that the PDF has to have as its bookmarks, and the title of each section by the section's name."""
     headings = [Heading(document_title)] if form.covers else []
     titles = {}
-    for node in tree.findall(lambda node: isinstance(node, (nodes.section, nodes.rubric))):
+    for node in tree.findall(nodes.Element):
         if isinstance(node, nodes.rubric):
             # One with a level is a heading that belongs to no section.
             if "heading-level" in node:
@@ -226,7 +227,9 @@ def _headings(
                 node["heading-level"] = max(node["heading-level"], 2)
                 headings.append(Heading(structure.title_words(node)))
             continue
-        title, name = node.next_node(nodes.title), node["ids"][0]
+        if not isinstance(node, nodes.section):
+            continue
+        title, name = structure.title_of(node), node["ids"][0]
         # The title of the first page stands above the contents, and its section may begin a page later.
         in_title_block = node is front and not form.covers
         headings.append(Heading(structure.title_words(title), "" if in_title_block else name))

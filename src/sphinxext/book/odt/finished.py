@@ -8,10 +8,14 @@ this reads the file itself and trusts neither of them.
 import re
 import xml.etree.ElementTree as ElementTree
 import zipfile
+from collections.abc import Iterable, Iterator
+from pathlib import Path
 
 from sphinxext.book.faults import OURS, Fault
 from sphinxext.book.odt.covers import foot_of
+from sphinxext.book.odt.page import Element
 from sphinxext.book.odt.pieces import INLINE, WITHOUT_WORDS, tick_of
+from sphinxext.book.odt.writer import Book
 
 # The parts of an ODT that hold programs, or documents of other programs.
 _PROGRAMS = ("Basic/", "Dialogs/", "Scripts/", "Object")
@@ -24,7 +28,7 @@ _FILLED_IN = frozenset("alphabetical-index desc sequence-decls table-of-content"
 _NUMBER, PICTURE = "\ue000", "\ue001"
 
 
-def faults_of(path, book):
+def faults_of(path: Path, book: Book) -> list[Fault]:
     """Return what is wrong with a finished ODT, whose page a writer has written."""
     with zipfile.ZipFile(path) as archive:
         found = strangers(archive)
@@ -34,7 +38,7 @@ def faults_of(path, book):
         content = ElementTree.fromstring(archive.read("content.xml"))
     page = _words(_of_page(book.body, book))
     words = [word for word, _ in page]
-    found = {}
+    faults: dict[int, Fault] = {}
     for place in losses(words, [word for word, _ in _words(_of_odt(content))]):
         word, element = page[place]
         advice = element.advice("Write the raw HTML there in another way, or leave out book_odt.")
@@ -49,11 +53,11 @@ def faults_of(path, book):
             behind = f", behind {before!r}" if before else ""
             message = f"The ODT would lose the word {word!r}{behind}. {advice}"
         # A picture that is lost takes the words of its description along.
-        found.setdefault(id(element), Fault(element.where, message))
-    return list(found.values())
+        faults.setdefault(id(element), Fault(element.where, message))
+    return list(faults.values())
 
 
-def strangers(archive):
+def strangers(archive: zipfile.ZipFile) -> list[str]:
     """Return the names of programs, of elements that start one, and of files outside, which an ODT holds or asks for."""
     held = archive.namelist()
     found = [name for name in held if name.startswith(_PROGRAMS)]
@@ -71,14 +75,15 @@ def strangers(archive):
     return list(dict.fromkeys(found))
 
 
-def losses(page, written):
+def losses(page: list[str], written: list[str]) -> list[int]:
     """Return the places of the words and pictures of the page that the ODT doesn't have there.
 
     The ODT may hold a word in several pieces, since a number of a line stands apart from its code. But two words of the page
     that are one in the ODT are lost, because nobody can read them. Behind the first lost word nothing can be compared any
     more. A picture is lost without its neighbours, so the comparison goes on behind it.
     """
-    place, lost = 0, []
+    place = 0
+    lost: list[int] = []
     for count, word in enumerate(page):
         if word == PICTURE:
             if written[place : place + 1] == [PICTURE]:
@@ -94,9 +99,10 @@ def losses(page, written):
     return lost
 
 
-def _words(pieces):
+def _words[Holder](pieces: Iterable[tuple[str, Holder]]) -> list[tuple[str, Holder]]:
     """Return the words among pieces of text, each with the element in which it begins."""
-    words, goes_on = [], False
+    words: list[tuple[str, Holder]] = []
+    goes_on = False
     for text, element in pieces:
         for run in re.findall(r"\s+|\S+", text):
             if run.isspace():
@@ -109,7 +115,7 @@ def _words(pieces):
     return words
 
 
-def _of_page(element, book):
+def _of_page(element: Element, book: Book) -> Iterator[tuple[str, Element]]:
     """Yield the text of an element of the page with the element that holds it, as a reader of the ODT should find it."""
     for child in element.children:
         if isinstance(child, str):
@@ -144,7 +150,7 @@ def _of_page(element, book):
             yield " ", child
 
 
-def _of_odt(element):
+def _of_odt(element: ElementTree.Element) -> Iterator[tuple[str, None]]:
     """Yield the text of an element of the ODT."""
     for child in element:
         name = child.tag.rpartition("}")[2]
@@ -164,6 +170,6 @@ def _of_odt(element):
         yield child.tail or "", None
 
 
-def _is_arrow(frame):
+def _is_arrow(frame: ElementTree.Element) -> bool:
     """Say whether a frame holds the arrow of folded code, which the writer draws itself."""
     return next((value for name, value in frame.items() if name.endswith("}name")), "").startswith("Arrow ")

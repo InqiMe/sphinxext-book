@@ -8,19 +8,23 @@ import io
 import re
 from dataclasses import dataclass
 from html import escape, unescape
+from pathlib import Path
 from urllib.parse import quote
 
 from docutils import nodes
 from sphinx import addnodes
+from sphinx.environment import BuildEnvironment
 from sphinx.util import logging
 
 from sphinxext.book import faults
 from sphinxext.book.structure import (
     TITLE_ANCHOR,
+    TermNote,
     document_of,
     nearest,
     plain_title,
     sort_key,
+    term_of,
     title_pieces,
     title_words,
 )
@@ -60,11 +64,11 @@ class Reference:
     section: str | None
 
 
-def _page_of(anchor):
+def _page_of(anchor: str) -> str:
     return f'<span class="page-of" data-page-of="{escape(anchor)}"></span>'
 
 
-def name_pages(tree, notes, folder, page, title):
+def name_pages(tree: nodes.document, notes: dict[str, TermNote], folder: Path, page: str, title: str) -> list[Reference]:
     """Let every reference to another part of the book name its page, and return each with what stands at its target.
 
     A reference inside the glossary leads to the note beside the text that explains the term, where the book has one, and not to
@@ -90,7 +94,7 @@ def name_pages(tree, notes, folder, page, title):
         words = titles[anchor]
         item = nearest(reference, nodes.definition_list_item)
         if item is not None and nearest(item, addnodes.glossary) is not None:
-            for label in item.next_node(nodes.term)["ids"]:
+            for label in term_of(item)["ids"]:
                 if label in notes:
                     anchor, words = notes[label].anchor, notes[label].term
                     reference["refuri"] = "#" + anchor
@@ -99,7 +103,13 @@ def name_pages(tree, notes, folder, page, title):
     return found
 
 
-def mark_subjects(env, shown, title, renamed, folder):
+def mark_subjects(
+    env: BuildEnvironment,
+    shown: list[nodes.Element],
+    title: nodes.title,
+    renamed: dict[tuple[str, str], str],
+    folder: Path,
+) -> list[Place]:
     """Return every place that the index lists: the terms, the names of the interface and the marks of the pages.
 
     A glossary term needs no mark, because each page already says where it uses one. A name of the interface is marked
@@ -111,9 +121,9 @@ def mark_subjects(env, shown, title, renamed, folder):
     """
     held = [node for part in shown for node in part.findall(nodes.Element)]
     marks = [node for node in held if isinstance(node, addnodes.index)]
-    places = []
+    places: list[Place] = []
 
-    def mark(node, entry):
+    def mark(node: nodes.Element, entry: str) -> None:
         """Give the place of a node a name that the script of the page puts onto what is printed there."""
         name = f"mark:{len(places) + 1}"
         holder = title if nearest(node, nodes.title) is title else node
@@ -123,10 +133,12 @@ def mark_subjects(env, shown, title, renamed, folder):
     signatures = {name for signature in held if isinstance(signature, addnodes.desc_signature) for name in signature["ids"]}
     labels = {label: name for (kind, name), (_, label) in env.domains.standard_domain.objects.items() if kind == "term"}
     # The terms of the glossary by their names in the index. A term can hold another mark for the index too.
-    terms = {}
+    terms: dict[str, tuple[nodes.term, str]] = {}
     for node in marks:
         term = nearest(node, nodes.term)
-        for _, value, target, *_ in node["entries"] if term is not None else ():
+        if term is None:
+            continue
+        for _, value, target, *_ in node["entries"]:
             if renamed.get((document_of(node), target), target) in term["ids"]:
                 # Sphinx keeps the source of a term with its tags and its straight quotation marks. The index prints what the
                 # page shows. A term that is nothing but a tag shows nothing, and it keeps its source.
@@ -172,7 +184,7 @@ def mark_subjects(env, shown, title, renamed, folder):
     return places
 
 
-def without_lost_places(places, lost):
+def without_lost_places(places: list[Place], lost: set[str]) -> list[Place]:
     """Return the places that the page holds, and warn of each other one. `lost` holds the names that the page doesn't have."""
     for place in places:
         if place.anchor in lost:
@@ -183,12 +195,13 @@ def without_lost_places(places, lost):
     return [place for place in places if place.anchor not in lost]
 
 
-def index_page(places, pages):
+def index_page(places: list[Place], pages: dict[str, int]) -> tuple[str, list[Place]]:
     """Return the index as HTML with the numbers that are known, and the places whose numbers it prints."""
-    entries = {}
+    entries: dict[str, list[Place]] = {}
     for place in places:
         entries.setdefault(place.entry, []).append(place)
-    letters, printed = {}, []
+    letters: dict[str, list[str]] = {}
+    printed: list[Place] = []
     for entry in sorted(entries, key=lambda entry: (sort_key(entry), entry)):
         numbers, seen = [], set()
         for place in sorted(entries[entry], key=lambda place: (pages.get(place.anchor, 0), not place.explains)):
@@ -211,23 +224,23 @@ def index_page(places, pages):
     return "".join(groups), printed
 
 
-def write_pages(text, pages):
+def write_pages(text: str, pages: dict[str, int]) -> str:
     """Return the HTML page with the number of every place whose page is known."""
     return _PLACE.sub(lambda place: f"{place.group(1)}{pages.get(unescape(place.group(2)), '')}{place.group(3)}", text)
 
 
-def wanted_pages(text):
+def wanted_pages(text: str) -> set[str]:
     """Return the names of all targets whose pages the HTML page needs."""
     return {unescape(anchor) for _, anchor, _ in _PLACE.findall(text)}
 
 
-def list_of_places(anchors):
+def list_of_places(anchors: set[str]) -> str:
     """Return a last page that links to every name. Chromium writes the page of a name only where a link needs it."""
     links = "".join(f'<a href="#{quote(anchor, safe="/:.-_")}">.</a>' for anchor in sorted(anchors))
     return f'<div class="places">{links}</div>'
 
 
-def online_address(base, docname=None):
+def online_address(base: str, docname: str | None = None) -> str:
     """Return the address of a page of the online documentation, or of its first page."""
     if not base:
         return ""
@@ -235,7 +248,7 @@ def online_address(base, docname=None):
     return base if docname is None else f"{base}{docname}.html"
 
 
-def scan_code(address, width, words):
+def scan_code(address: str, width: float, words: str) -> str:
     """Return a code to scan as an SVG element of a width in millimetres, dark on light, with its quiet margin."""
     # Only a book with an address needs the package.
     import segno
@@ -246,7 +259,7 @@ def scan_code(address, width, words):
     return drawn.getvalue().decode().replace("<svg ", f'<svg role="img" aria-label="{described}" style="width: {width}mm" ', 1)
 
 
-def licence_paragraphs(text):
+def licence_paragraphs(text: str) -> tuple[str, str, list[str]]:
     """Return a licence's heading, its copyright line, if it has one, and its other paragraphs."""
     blocks = [" ".join(block.split()) for block in text.split("\n\n") if block.strip()]
     line = next((block for block in blocks if block.startswith("Copyright")), "")

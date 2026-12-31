@@ -5,11 +5,16 @@ from dataclasses import dataclass, field, replace
 
 from sphinxext.book.odt import look
 from sphinxext.book.odt.look import BLANK, LEFT, OUTSET, STEP, encode
-from sphinxext.book.odt.pieces import Letters, Paragraph, holders_of
+from sphinxext.book.odt.page import Element
+from sphinxext.book.odt.pieces import Letters, Paragraph, Place, holders_of
 from sphinxext.book.odt.sentences import Sentences
 
 # LibreOffice sets the text of a cell a little wider than the browser does, by so many millimetres at most.
 _SLACK = 0.8
+
+
+# How a cell looks: the spaces above, below and to the right in millimetres, the rules above and below, and where its text stands.
+type CellLook = tuple[float, float, float, str, str, str]
 
 
 @dataclass
@@ -22,13 +27,13 @@ class _Table:
     gap: float
     # Whether it reaches into both side margins.
     outset: bool = False
-    looks: dict = field(default_factory=dict)
+    looks: dict[CellLook, str] = field(default_factory=dict)
 
 
 class Tables(Sentences):
     """The tables of a document."""
 
-    def table(self, element, place):
+    def table(self, element: Element, place: Place) -> None:
         """Add a table with its caption. A table can't stand inside a list, so the list is interrupted for it."""
         lists, self.lists = self.lists, []
         for one in reversed(lists):
@@ -49,14 +54,14 @@ class Tables(Sentences):
             one.item = "text:list-header"
             self.out.append(f'<text:list text:style-name="{encode(one.style)}"{named}><text:list-header>')
 
-    def _rows(self, element, start, place):
+    def _rows(self, element: Element, start: float, place: Place) -> None:
         rows = [row for row in element.find("tr") if next(one for one in holders_of(row) if one.tag == "table") is element]
         widths = [float(width) for width in element.attributes["data-columns"].split()]
         gap = float(element.attributes.get("data-gap") or 0)
         self.count += 1
         table = _Table(f"Table{self.count}", len(widths), len(rows), max(gap - _SLACK, gap * 0.6))
         widths[-1] += _SLACK
-        holder = element.parent if "table-holder" in element.parent.classes else element
+        holder = element.holder if "table-holder" in element.holder.classes else element
         if "outset" in holder.classes:
             start, table.outset = OUTSET - LEFT, True
         breaks = (" fo:break-before=\"page\"" if self.new_page else "") + ("" if "kept" not in element.classes else ' style:may-break-between-rows="false"')
@@ -80,7 +85,9 @@ class Tables(Sentences):
                 self.out.append("</table:table-header-rows>")
         self.out.append("</table:table>")
 
-    def _cells(self, table, row, number, heads, has_key, around):
+    def _cells(
+        self, table: _Table, row: Element, number: int, heads: list[bool], has_key: bool, around: Place
+    ) -> None:
         self.pending += self.anchors(row)
         starting = {cell.number("data-column"): cell for cell in row.elements}
         column = 0
@@ -129,7 +136,7 @@ class Tables(Sentences):
             self.out.append("</table:table-cell>" + "<table:covered-table-cell/>" * (wide - 1))
             column += wide
 
-    def _look_of_cell(self, table, look_):
+    def _look_of_cell(self, table: _Table, look_: CellLook) -> str:
         """Return the name of a style for a cell: its rules, and its spaces in millimetres. ODF has no named styles for them."""
         if look_ not in table.looks:
             table.looks[look_] = f"{table.name}.look{len(table.looks)}"
@@ -142,12 +149,12 @@ class Tables(Sentences):
 
 
 
-def _is_key(row):
+def _is_key(row: Element) -> bool:
     """Say whether the last row of a table is a note on it, such as a key to its short forms."""
     return len(row.elements) == 1 and "colspan" in row.elements[0].attributes and row.elements[0].tag == "td"
 
 
-def _is_in_group(row):
+def _is_in_group(row: Element) -> bool:
     """Say whether a row stays with the next one, because both share a value of the first column."""
-    return any("group" in one.classes for one in row.parent.elements) and "group-end" not in row.classes
+    return any("group" in one.classes for one in row.holder.elements) and "group-end" not in row.classes
 

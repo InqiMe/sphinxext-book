@@ -1,10 +1,14 @@
 """What the document is made of: its paragraphs, where they stand, and how their letters look."""
 
+from __future__ import annotations
+
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from xml.sax.saxutils import escape
 
 from sphinxext.book.odt.look import encode
+from sphinxext.book.odt.page import Element
 
 # Many of them only hold other things. A name in angle brackets can be one of these too, such as <output>.
 BLOCKS = frozenset(
@@ -24,28 +28,28 @@ OF_LABELS = frozenset(("Title of a box", "Caption", "Glossary text", "Table Cont
 HEAVY = frozenset(("Title of a box", "Table Heading", "Table number heading", "Table group"))
 
 
-def written(style, inside, tag="text:p", more=""):
+def written(style: str, inside: str, tag: str = "text:p", more: str = "") -> str:
     """Return a paragraph as ODF."""
     return f'<{tag} text:style-name="{encode(style)}"{more}>{inside}</{tag}>'
 
 
-def span(style, inside):
+def span(style: str, inside: str) -> str:
     """Return a part of a paragraph in a style of its own, or as it is where it has none."""
     return f'<text:span text:style-name="{encode(style)}">{inside}</text:span>' if style and inside else inside
 
 
-def tick_of(field):
+def tick_of(field: Element) -> str:
     """Return the sign for a field of a form, such as the box before an item of a list of tasks."""
     return "\u2713" if "checked" in field.attributes else "\u25a1"
 
 
-def spaced(text):
+def spaced(text: str) -> str:
     """Return text whose runs of spaces and line breaks ODF would otherwise shorten."""
     text = re.sub(r"  +|^ ", lambda run: f'<text:s text:c="{len(run.group())}"/>', escape(text), flags=re.M)
     return text.replace("\n", "<text:line-break/>")
 
 
-def holders_of(element):
+def holders_of(element: Element) -> Iterator[Element]:
     """Yield every element around another one, from the inside to the outside."""
     while element.parent is not None:
         element = element.parent
@@ -63,7 +67,7 @@ class Paragraph:
     # Whether it stands in a cell of a table or in a column.
     cell: bool = False
 
-    def __str__(self):
+    def __str__(self) -> str:
         return written(self.style, self.inside, self.tag, self.more)
 
 
@@ -94,13 +98,13 @@ class Place:
     # Whether the block stands in a cell of a table or in a column.
     cell: bool = False
 
-    def within(self, element):
+    def within(self, element: Element) -> Place:
         """Return this place inside of an element, which can have a language and a direction of its own."""
         language, direction = (element.attributes.get(name) for name in ("lang", "data-direction"))
         return replace(self, language=language or self.language, direction=direction or self.direction)
 
     @property
-    def nested(self):
+    def nested(self) -> bool:
         """Whether the block stands inside a list, a quotation or a box, where the spaces are smaller."""
         return self.base != "Text body"
 
@@ -118,7 +122,7 @@ class Letters:
     # The size of code in points.
     size: float = 10
     language: str = ""
-    others: frozenset = frozenset()
+    others: frozenset[str] = frozenset()
 
 
 # The letters of the text, and a block that stands in the text itself.

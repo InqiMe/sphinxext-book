@@ -5,7 +5,8 @@ from dataclasses import replace
 
 from sphinxext.book.odt import look
 from sphinxext.book.odt.look import FIRST_KIND, KIND, KIND_LEVELS, KIND_ON_NEW_PAGE, encode
-from sphinxext.book.odt.pieces import Letters, Paragraph, holders_of
+from sphinxext.book.odt.page import Element
+from sphinxext.book.odt.pieces import Letters, Paragraph, Place, holders_of
 from sphinxext.book.odt.sentences import Sentences
 
 # What stands between the head and the foot of a page, in points.
@@ -15,14 +16,17 @@ _PAGE = 240 * 72 / 25.4
 class Headings(Sentences):
     """The headings of a document with their numbers, and the lists that lead to them."""
 
-    def read_contents(self):
+    def read_contents(self) -> None:
         """Read which headings the contents list, how deep, and the words above each group of them."""
-        self.depths, self.kinds, self.listed = {}, {}, {}
+        self.depths: dict[str, int] = {}
+        self.kinds: dict[str, tuple[str, int]] = {}
+        # The level in the contents of each style of headings, or None where the contents don't list it.
+        self.listed: dict[str, int | None] = {}
         for nav in self.contents:
             for line in nav.find(name="contents-line"):
                 depth, around = 0, line
                 while around is not nav:
-                    around = around.parent
+                    around = around.holder
                     depth += around.tag == "ul"
                 self.depths[line.attributes["href"][1:]] = min(depth, FIRST_KIND - 1)
             begins = next(one for one in holders_of(nav) if one.tag == "section").measure("top")
@@ -36,16 +40,16 @@ class Headings(Sentences):
                 first = group.find(name="contents-line")[0].attributes["href"][1:]
                 self.kinds[first] = (words.text().strip(), level)
 
-    def heading(self, element, place):
+    def heading(self, element: Element, place: Place) -> None:
         level, number, numbered = int(element.tag[1]), "", None
         for child in element.elements:
             if "section-number" in child.classes:
                 number, numbered = child.text().strip(), child
         rest = [one for one in element.children if one is not numbered]
         self.numbered = bool(number) if level == 1 else self.numbered
-        section = element.parent
+        section = element.holder
         names = [one.attributes["id"] for one in (section, *element.walk()) if "id" in one.attributes]
-        listed = next((one for one in names if one in self.depths), None)
+        listed = next((one for one in names if one in self.depths), "")
         depth = self.depths.get(listed)
         self.new_page = self.new_page or "page-break" in element.classes
         # LibreOffice counts only the headings of one style for each level. Every other heading has its number as a text.
@@ -79,7 +83,7 @@ class Headings(Sentences):
         more = f' text:outline-level="{level}"' + (counts or ' text:is-list-header="true"')
         self.put(name, inside, "text:h", more)
 
-    def _end_page(self):
+    def _end_page(self) -> bool:
         """Let the page end behind the last paragraph, and say whether that is possible, which it isn't behind a table."""
         last = self.out[-1]
         if not isinstance(last, Paragraph):
@@ -87,7 +91,7 @@ class Headings(Sentences):
         last.style, self.new_page = self.look.derive(last.style, "the last one of its page", {"fo:break-after": "page", "fo:keep-with-next": "auto"}), False
         return True
 
-    def _counted(self, level, number):
+    def _counted(self, level: int, number: str) -> str:
         """Return the attributes with which LibreOffice gives a heading its number by itself, or nothing where it can't."""
         parts = [int(part) for part in number.split(".")] if re.fullmatch(r"\d+(\.\d+)*", number) else []
         if len(parts) != level or parts[:-1] != self.numbers[: level - 1]:
@@ -96,7 +100,7 @@ class Headings(Sentences):
         self.numbers = [*parts, *[0] * (6 - level)]
         return " " if following else f' text:restart-numbering="true" text:start-value="{parts[-1]}"'
 
-    def _listed(self, name, depth):
+    def _listed(self, name: str, depth: int | None) -> str:
         """Return the style of a heading by its line in the contents, which LibreOffice fills by the styles of the headings."""
         if self.listed.setdefault(name, depth) == depth:
             return name
@@ -104,10 +108,10 @@ class Headings(Sentences):
         self.listed[name] = depth
         return name
 
-    def sources_of_contents(self):
+    def sources_of_contents(self) -> str:
         """Return the contents, which LibreOffice fills by the styles of the headings and by the marks for the groups."""
 
-        def link(inside):
+        def link(inside: str) -> str:
             return f"<text:index-entry-link-start/>{inside}<text:index-entry-link-end/>"
 
         left = '<text:index-entry-tab-stop style:type="left" style:position="11mm" style:leader-char=" "/>'
@@ -126,7 +130,7 @@ class Headings(Sentences):
             f'text:use-index-source-styles="true" text:relative-tab-stop-position="false"><text:index-title-template text:style-name="Standard"/>{templates}{sources}</text:table-of-content-source><text:index-body/></text:table-of-content>'
         )
 
-    def index(self):
+    def index(self) -> None:
         entry = "<text:index-entry-text/><text:index-entry-span>, </text:index-entry-span><text:index-entry-page-number/>"
         # The heading stands above it as one of the text, where a link and the bookmarks find it.
         templates = f'<text:index-title-template text:style-name="Standard"/><text:alphabetical-index-entry-template text:outline-level="separator" text:style-name="{encode("Index Separator")}"><text:index-entry-text/></text:alphabetical-index-entry-template>'

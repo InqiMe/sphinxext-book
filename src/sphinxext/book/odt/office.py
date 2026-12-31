@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from sphinxext.book.faults import NO_ODT, OURS, Fault, stop
+from sphinxext.book.faults import NO_ODT, OURS, Fault, fail, stop
 from sphinxext.book.odt import finished
 from sphinxext.book.odt.page import read_page
 from sphinxext.book.odt.writer import Book
@@ -30,28 +30,30 @@ _FONTS = """\
 """
 
 
-def office_command():
+def office_command() -> str:
     """Return the command that starts LibreOffice, or nothing where this machine has none."""
     return next(filter(shutil.which, _PROGRAMS), "")
 
 
-def lacks_writer():
+def lacks_writer() -> bool:
     """Say whether LibreOffice is installed without its Writer, which has a package of its own on many systems.
 
     Each module has a file in the registry of the program. An installation that keeps that somewhere else counts as whole.
     """
-    program = Path(shutil.which(office_command())).resolve()
+    command = shutil.which(office_command())
+    assert command is not None
+    program = Path(command).resolve()
     registry = program.parent.parent / "share" / "registry"
     return registry.is_dir() and not (registry / "writer.xcd").is_file()
 
 
-def write_odt(page, fonts, target):
+def write_odt(page: Path, fonts: Path, target: Path) -> None:
     """Write an ODT from the page that the browser has laid out for it. `fonts` is the folder of the typefaces."""
     book = Book(read_page(page))
     stop(book.faults(), NO_ODT)
     # A LibreOffice that is installed as a snap or a flatpak has a temporary folder of the system for itself alone.
-    with tempfile.TemporaryDirectory(prefix="odt-", dir=target.parent) as folder:
-        folder = Path(folder).resolve()
+    with tempfile.TemporaryDirectory(prefix="odt-", dir=target.parent) as name:
+        folder = Path(name).resolve()
         source, saved = folder / "book.fodt", folder / "book.odt"
         source.write_text(book.write(), encoding="utf-8")
         # LibreOffice sees the typefaces of the document, to embed them.
@@ -78,12 +80,12 @@ def write_odt(page, fonts, target):
         if wrong.is_file():
             said += wrong.read_text(encoding="utf-8", errors="replace")
         if not saved.is_file():
-            stop([Fault("conf.py", f"LibreOffice has written no ODT. It said:\n{said[-2000:]}")], NO_ODT)
+            fail([Fault("conf.py", f"LibreOffice has written no ODT. It said:\n{said[-2000:]}")], NO_ODT)
         stop(finished.faults_of(saved, book), NO_ODT)
         saved.replace(target)
 
 
-def _start(folder, environment, order):
+def _start(folder: Path, environment: dict[str, str], order: str) -> str:
     """Start LibreOffice with a user of its own, and return what it said."""
     command = [office_command(), f"-env:UserInstallation={(folder / 'office').as_uri()}", "--headless", "--norestore", order]
     # Python inside of LibreOffice must not load this process's packages in place of its own.
@@ -102,4 +104,4 @@ def _start(folder, environment, order):
         process.communicate()
         if not isinstance(error, subprocess.TimeoutExpired):
             raise
-    stop([Fault("the pages", f"LibreOffice hasn't finished after {PATIENCE} seconds, so it was ended. {OURS}")], NO_ODT)
+    fail([Fault("the pages", f"LibreOffice hasn't finished after {PATIENCE} seconds, so it was ended. {OURS}")], NO_ODT)

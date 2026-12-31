@@ -32,7 +32,7 @@ PYTHONPATH=src python -m pytest -q tests
 All tests together take ten to twenty minutes. Name a file, such as `tests/test_titles.py`, to run only its tests. On GitHub they
 run in several jobs side by side, so a new test file also needs a place in both workflows. A test reminds you of that.
 
-To lint, run `ruff check .`.
+To lint, run `ruff check .`. To check the types, run `mypy`. Every function of the package says what it takes and returns.
 
 ## Changing the documentation
 

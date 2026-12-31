@@ -56,30 +56,30 @@ class Form:
     covers: bool = True
 
     @property
-    def block(self):
+    def block(self) -> float:
         """The width between the margins, which a wide table or picture may use."""
         return PAGE_WIDTH - self.margins[1] - self.margins[3]
 
     @property
-    def height(self):
+    def height(self) -> float:
         """The height between the head and the foot of a page."""
         return PAGE_HEIGHT - self.margins[0] - self.margins[2]
 
-    def text_area(self, number=1):
+    def text_area(self, number: int = 1) -> tuple[float, float, float, float]:
         """Return the text area of a page in points: left, top, right, bottom."""
         top, right, bottom, left = self.margins
         if self.bound and number % 2 == 0:
             left, right = right, left
         return left / POINT, top / POINT, (PAGE_WIDTH - right) / POINT, (PAGE_HEIGHT - bottom) / POINT
 
-    def column_area(self, number=1):
+    def column_area(self, number: int = 1) -> tuple[float, float]:
         """Return where the column of the text begins and ends on a page, in points, without the notes beside it."""
         left, _, right, _ = self.text_area(number)
         width = COLUMN / POINT
         return (right - width, right) if self.bound and number % 2 == 0 else (left, left + width)
 
     @property
-    def table_width(self):
+    def table_width(self) -> float:
         """The width of a table of many columns, which reaches into the side margins."""
         return PAGE_WIDTH - OUTSET - (BOUND_TABLE_INSET if self.bound else OUTSET)
 

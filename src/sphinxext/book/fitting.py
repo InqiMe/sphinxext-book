@@ -6,13 +6,15 @@ page is checked afterwards, so a wrong estimate here fails the build instead of 
 
 import re
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 from docutils import nodes
 from sphinx import addnodes
 
 from sphinxext.book.drawings import is_drawing, millimetres, root_of
-from sphinxext.book.forms import BOX_EDGE, CODE_ADVANCE, CODE_PADDING, COLUMN, LABEL_ADVANCE, STEP
+from sphinxext.book.forms import BOX_EDGE, CODE_ADVANCE, CODE_PADDING, COLUMN, LABEL_ADVANCE, STEP, Form
 
 # The space between two columns of a table, and the least that a table of many columns closes up to.
 CELL_PADDING, TIGHT_PADDING = 1.6, 1.0
@@ -29,7 +31,7 @@ KEPT_ROWS = 12
 _NUMBER = re.compile(r"^[-−+]?\d[\d,]*(\.\d+)?(e[-−+]?\d+)?%?$")
 
 
-def _carrier(node):
+def _carrier(node: nodes.Element) -> nodes.Element | None:
     """Return the block that has to use the whole width for a node to do so, or None where no block may.
 
     A code block inside a notebook cell and a picture inside a figure or alone in a paragraph take their holder with
@@ -45,7 +47,7 @@ def _carrier(node):
     return node
 
 
-def _widen(node):
+def _widen(node: nodes.Element) -> bool:
     """Let a node's block use the whole width between the margins, and say whether a block could.
 
     A wide block begins below the notes beside the text. A heading that stands directly above it does the same, since it
@@ -57,24 +59,25 @@ def _widen(node):
     if "wide" not in carrier["classes"]:
         carrier["classes"].append("wide")
     before = carrier.parent.index(carrier) - 1
-    if before >= 0 and isinstance(carrier.parent.children[before], nodes.title):
-        carrier.parent.children[before]["classes"].append("wide")
+    heading = carrier.parent.children[before] if before >= 0 else None
+    if isinstance(heading, nodes.title):
+        heading["classes"].append("wide")
     return True
 
 
-def _characters(width):
+def _characters(width: float) -> int:
     """Return how many characters of code stand in a line of a width in millimetres."""
     return int((width - CODE_PADDING) / CODE_ADVANCE)
 
 
-def _holders(node):
+def _holders(node: nodes.Node) -> Iterator[nodes.Element]:
     """Yield everything around a node, from the inside to the outside."""
     while node.parent is not None:
         node = node.parent
         yield node
 
 
-def _inset(node):
+def _inset(node: nodes.Node) -> float:
     """Return how much narrower than the column a block is, by the lists and the boxes around it."""
     inset = 0.0
     for around in _holders(node):
@@ -85,12 +88,12 @@ def _inset(node):
     return inset
 
 
-def _advances(line):
+def _advances(line: str) -> int:
     """Return how many characters of ordinary width a line of code takes. Chinese and Japanese signs are twice as wide."""
     return len(line) + sum(unicodedata.east_asian_width(sign) in ("W", "F") for sign in line if not sign.isascii())
 
 
-def fit_code(form, tree):
+def fit_code(form: Form, tree: nodes.document) -> None:
     """Give every code block a place: the column of the text, the whole width, or folded lines.
 
     A notebook cell stays in one piece with what it printed, when both are short. Whether a listing does, the script of
@@ -105,15 +108,16 @@ def fit_code(form, tree):
         longest = max(map(_advances, lines), default=0)
         if block.get("linenos"):
             # Every number takes the width of the last one, and the stylesheet parts it from the code by two characters.
-            longest += len(str(block.get("highlight_args", {}).get("linenostart", 1) + len(lines) - 1)) + 2
+            options: dict[str, Any] = block.get("highlight_args", {})
+            longest += len(str(options.get("linenostart", 1) + len(lines) - 1)) + 2
         if longest > _characters(COLUMN - _inset(block)) and not (longest <= _characters(form.block) and _widen(block)):
             block["classes"].append("folded")
-    for cell in tree.findall(lambda node: isinstance(node, nodes.container) and "cell" in node["classes"]):
+    for cell in [node for node in tree.findall(nodes.container) if "cell" in node["classes"]]:
         if sum(len(block.astext().splitlines()) for block in cell.findall(nodes.literal_block)) <= KEPT_LINES:
             cell["classes"].append("kept")
 
 
-def fit_tables(form, tree):
+def fit_tables(form: Form, tree: nodes.document) -> None:
     """Give every table a place, and make a table that is too wide narrower by rule.
 
     A table stands in the column of the text when its cells fit there in one line each, and uses the whole width
@@ -146,34 +150,45 @@ def fit_tables(form, tree):
             holder["classes"].append("outset")
 
 
-def _rows(table, part):
+def _rows(table: nodes.table, part: type[nodes.thead] | type[nodes.tbody]) -> list[nodes.row]:
     return [row for body in table.findall(part) for row in body.children if isinstance(row, nodes.row)]
 
 
-def _columns(table):
+def _cells(row: nodes.row) -> list[nodes.entry]:
+    return [cell for cell in row.children if isinstance(cell, nodes.entry)]
+
+
+def _group_of(table: nodes.table) -> nodes.tgroup:
+    """Return the part of a table that holds its rows and says how many columns there are. docutils gives each table one."""
+    group = table.next_node(nodes.tgroup)
+    assert group is not None
+    return group
+
+
+def _columns(table: nodes.table) -> list[list[nodes.entry]]:
     """Return the cells of each column. A cell that spans several columns belongs to none of them."""
-    columns = [[] for _ in range(table.next_node(nodes.tgroup)["cols"])]
+    columns: list[list[nodes.entry]] = [[] for _ in range(_group_of(table)["cols"])]
     for row in _rows(table, nodes.thead) + _rows(table, nodes.tbody):
         place = 0
-        for entry in row.children:
+        for entry in _cells(row):
             if not entry.get("morecols"):
                 columns[place].append(entry)
             place += 1 + entry.get("morecols", 0)
     return columns
 
 
-def _is_head(entry):
+def _is_head(entry: nodes.entry) -> bool:
     return isinstance(entry.parent.parent, nodes.thead)
 
 
-def _is_number(entry):
+def _is_number(entry: nodes.entry) -> bool:
     return bool(_NUMBER.match(entry.astext().strip()))
 
 
-def _mark_cells(table):
+def _mark_cells(table: nodes.table) -> None:
     """Mark the cells that hold a number or one unbroken value, and the heads of columns of numbers."""
     for row in _rows(table, nodes.tbody):
-        for entry in row.children:
+        for entry in _cells(row):
             text = entry.astext().strip()
             if text and _is_number(entry):
                 entry["classes"].append("number")
@@ -186,7 +201,7 @@ def _mark_cells(table):
                 entry["classes"].append("number")
 
 
-def _widths(table, breaking=False):
+def _widths(table: nodes.table, breaking: bool = False) -> tuple[float, float]:
     """Return the table's width in millimetres with every cell in one line, and its least width.
 
     The least width lets text break between words and a column's head also after a hyphen. A number, a piece of code
@@ -214,7 +229,7 @@ def _widths(table, breaking=False):
     return natural - gap, least - gap
 
 
-def _fold_first_column(table):
+def _fold_first_column(table: nodes.table) -> bool:
     """Turn a first column of repeated values into rows of their own above each run, and say whether it was done.
 
     Such a row holds the head of the column and the value, as in "Place: garden".
@@ -222,24 +237,25 @@ def _fold_first_column(table):
     A row that begins with a cell of several columns, such as a note on the table, only becomes one column narrower.
     """
     rows = _rows(table, nodes.thead) + _rows(table, nodes.tbody)
-    spanning = [row.children[0] for row in rows if row.children[0].get("morecols")]
-    body = [row for row in _rows(table, nodes.tbody) if row.children[0] not in spanning]
+    spanning = [_cells(row)[0] for row in rows if _cells(row)[0].get("morecols")]
+    body = [row for row in _rows(table, nodes.tbody) if _cells(row)[0] not in spanning]
     values = [row.children[0].astext().strip() for row in body]
     runs = sum(1 for index, value in enumerate(values) if index == 0 or value != values[index - 1])
-    group = table.next_node(nodes.tgroup)
+    group = _group_of(table)
     if group["cols"] < 3 or len(body) < 4 or runs > len(body) / 2:
         return False
     group["cols"] -= 1
-    group.remove(group.next_node(nodes.colspec))
+    group.remove(next(group.findall(nodes.colspec)))
     for entry in spanning:
         entry["morecols"] -= 1
-    heads = [row.children[0] for row in _rows(table, nodes.thead) if row.children[0] not in spanning]
+    heads = [_cells(row)[0] for row in _rows(table, nodes.thead) if _cells(row)[0] not in spanning]
     for head in heads:
         head.parent.remove(head)
     named = " ".join(filter(None, (head.astext().strip() for head in heads)))
-    previous = last = None
+    previous: str | None = None
+    last: nodes.row | None = None
     for row in body:
-        first = row.children[0]
+        first = _cells(row)[0]
         row.remove(first)
         if first.astext().strip() != previous:
             previous = first.astext().strip()
@@ -258,7 +274,7 @@ def _fold_first_column(table):
     return True
 
 
-def fit_images(srcdir, tree):
+def fit_images(srcdir: Path, tree: nodes.document) -> None:
     """Let a drawing that is wider than the column use the whole width, at the size its file gives."""
     for image in tree.findall(nodes.image):
         if not is_drawing(srcdir, image["uri"]):
@@ -268,7 +284,7 @@ def fit_images(srcdir, tree):
             _widen(image)
 
 
-def _drawing_width(path):
+def _drawing_width(path: Path) -> float | None:
     """Return the width in millimetres that an SVG file states, or None where it states none."""
     root = root_of(path)
     box = root.get("viewBox", "").replace(",", " ").split()

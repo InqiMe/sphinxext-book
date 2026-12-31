@@ -6,7 +6,9 @@ again to find the next one.
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
+from docutils import nodes
 from sphinx.util import logging
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,7 @@ class Passage:
     where: str
 
 
-def place(node, folder):
+def place(node: nodes.Node, folder: Path) -> str:
     """Return the file and the line of a node, such as "index.md:12". A file inside of the folder is named from there."""
     around = node
     while around is not None and not (around.source and around.line):
@@ -49,10 +51,14 @@ def place(node, folder):
     return f"{source}:{around.line}"
 
 
-def stop(faults, first=NO_PDF):
-    """End the build with status 2 where there are faults, with every one of them in one message."""
-    if not faults:
-        return
+def stop(faults: list[Fault], first: str = NO_PDF) -> None:
+    """End the build where there are faults."""
+    if faults:
+        fail(faults, first)
+
+
+def fail(faults: list[Fault], first: str = NO_PDF) -> NoReturn:
+    """End the build with status 2, with every fault in one message."""
     # Two parts of the build can find the same fault.
     faults = list(dict.fromkeys(faults))
     number = "1 reason" if len(faults) == 1 else f"{len(faults)} reasons"

@@ -7,6 +7,7 @@ that this program doesn't know stops the build, so that nothing is lost in silen
 
 import base64
 import re
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from itertools import takewhile
 from xml.sax.saxutils import escape
@@ -82,7 +83,7 @@ _SECTIONS = '<style:style style:name="WholeRow" style:family="table-row"><style:
 class Book(Headings, Tables, Covers):
     """The document on its way from the laid-out page to ODF."""
 
-    def __init__(self, page):
+    def __init__(self, page: Element) -> None:
         """Take the root of the page's tree."""
         body = page.find("body")[0]
         self.covers = "report" not in body.classes
@@ -95,7 +96,7 @@ class Book(Headings, Tables, Covers):
         super().__init__(page, styles)
         self.read_contents()
 
-    def faults(self):
+    def faults(self) -> list[Fault]:
         """Return a fault for each element that LibreOffice or this program has no way to show as the browser does."""
         known = BLOCKS | INLINE | OF_TABLES | WITHOUT_WORDS
         found = []
@@ -116,9 +117,9 @@ class Book(Headings, Tables, Covers):
                 found.append(Fault(one.where, message))
         return found
 
-    def write(self):
+    def write(self) -> str:
         """Return the whole document."""
-        sections = []
+        sections: list[Element] = []
         for element in self.body.elements:
             if element.classes & {"title-page"}:
                 self.front_cover(element)
@@ -157,13 +158,13 @@ class Book(Headings, Tables, Covers):
 
     # The blocks of a page.
 
-    def _sections(self, sections):
+    def _sections(self, sections: list[Element]) -> None:
         """Add the chapters and the other parts."""
         self.blocks(sections, IN_TEXT)
 
-    def blocks(self, children, place):
+    def blocks(self, children: Sequence[Element | str], place: Place) -> None:
         """Add the blocks among some children. Words that stand in no block become a paragraph of their own."""
-        run = []
+        run: list[Element | str] = []
         for child in children:
             if isinstance(child, str) or (child.tag not in BLOCKS and not any(one.tag in BLOCKS for one in child.find())):
                 run.append(child)
@@ -172,14 +173,14 @@ class Book(Headings, Tables, Covers):
             self.block(child, place)
         self._loose(run, place)
 
-    def _loose(self, run, place):
+    def _loose(self, run: list[Element | str], place: Place) -> None:
         if any(one.strip() if isinstance(one, str) else one.text().strip() or one.tag in ("img", "input") or one.find("img") for one in run):
             self.paragraph(run, place, next((one.parent for one in run if isinstance(one, Element)), None) if not place.cell else None)
         else:
             self.pending += "".join(self.all_anchors(one) for one in run if isinstance(one, Element))
         run.clear()
 
-    def block(self, element, place):
+    def block(self, element: Element, place: Place) -> None:
         """Add one block with everything in it."""
         tag, classes = element.tag, element.classes
         if "term-note" in classes:
@@ -233,38 +234,38 @@ class Book(Headings, Tables, Covers):
         else:
             self.blocks(element.children, place)
 
-    def _text(self, element, place):
+    def _text(self, element: Element, place: Place) -> None:
         if "place-of-note" in element.classes:
             self.put(self.style("Place of a note", place), self.inline(element.children), place=place)
             return
         base = None
-        around = [one for one in element.parent.elements if "term-note" not in one.classes]
+        around = [one for one in element.holder.elements if "term-note" not in one.classes]
         following = around[around.index(element) + 1 :][:1]
-        if place.base == "Text body" and "text" in element.parent.classes:
+        if place.base == "Text body" and "text" in element.holder.classes:
             if "lead" in element.classes:
                 base = "Lead"
             elif following and following[0].tag in ("ul", "ol"):
                 base = "Text body before a list"
-            elif "part" in element.parent.parent.classes and element.parent.find("dl", "glossary"):
+            elif "part" in element.holder.holder.classes and element.holder.find("dl", "glossary"):
                 base = "Text body on wide page"
         self.paragraph(element.children, place, element, base)
 
-    def _open_list(self, style, start):
+    def _open_list(self, style: str, start: float) -> None:
         """Begin a list, inside of the open one where there is one."""
         self.count += 1
         name = f"list{self.count}"
         self.out.append(f'<text:list text:style-name="{encode(style)}"' + ("" if self.lists else f' xml:id="{name}"') + ">")
         self.lists.append(OpenList(style, name, start))
 
-    def _close_list(self):
+    def _close_list(self) -> None:
         self.out.append("</text:list>")
         self.lists.pop()
 
-    def _list(self, element, place):
+    def _list(self, element: Element, place: Place) -> None:
         begin, outer = len(self.out), not self.lists
         counts = element.tag == "ol"
         start = place.indent if outer else self.lists[0].start
-        self._open_list(self.look.list_style(element.attributes.get("data-marker"), start, bool(place.box), element.attributes.get("data-sign")), start)
+        self._open_list(self.look.list_style(element.attributes.get("data-marker", "none"), start, bool(place.box), element.attributes.get("data-sign")), start)
         number = element.number("start") if counts else None
         inner = replace(place, base=place.base if place.label else "Text of a box" if place.box else "Text in a list")
         for item in element.elements:
@@ -286,7 +287,7 @@ class Book(Headings, Tables, Covers):
         if outer and not place.nested:
             self.end_group(begin)
 
-    def _moved_in(self, element, place):
+    def _moved_in(self, element: Element, place: Place) -> None:
         """Add the blocks of an element that stand one step further in. Inside a list that is a list without markers."""
         begin = len(self.out)
         if self.lists:
@@ -302,7 +303,7 @@ class Book(Headings, Tables, Covers):
             if place.indent == 0 and not place.cell:
                 self.end_group(begin)
 
-    def _definitions(self, element, place):
+    def _definitions(self, element: Element, place: Place) -> None:
         classes = element.classes
         if "field-list" in classes:
             self._fields(element, place)
@@ -320,10 +321,10 @@ class Book(Headings, Tables, Covers):
                 else:
                     self._moved_in(one, place if place.label else replace(place, base="Text of a definition"))
 
-    def _signature(self, element):
+    def _signature(self, element: Element) -> str:
         parts = []
 
-        def add(children):
+        def add(children: Sequence[Element | str]) -> None:
             for one in children:
                 if isinstance(one, str):
                     parts.append(escape(re.sub(r"\s+", " ", one)))
@@ -345,7 +346,7 @@ class Book(Headings, Tables, Covers):
         # A browser shows no empty line where the last one ends.
         return re.sub(r"(\s*<text:line-break/>)+\s*$", "", "".join(parts)).strip()
 
-    def _fields(self, element, place):
+    def _fields(self, element: Element, place: Place) -> None:
         name = None
         for one in element.elements:
             if one.tag == "dt":
@@ -372,7 +373,7 @@ class Book(Headings, Tables, Covers):
                 self.put(self.style("Field with name", place), name, place=place)
                 name = None
 
-    def _names_of_parameters(self, children, letters):
+    def _names_of_parameters(self, children: Sequence[Element | str], letters: Letters) -> Iterator[str]:
         """Yield the words of a field's entry, whose strong words are names of code."""
         self.after_space = True
         for child in children:
@@ -381,7 +382,7 @@ class Book(Headings, Tables, Covers):
             else:
                 yield from self._pieces([child], letters)
 
-    def _glossary(self, element):
+    def _glossary(self, element: Element) -> None:
         self.count += 1
         self.out.append(f'<text:section text:style-name="TwoColumns" text:name="Glossary {self.count}">')
         for one in element.elements:
@@ -392,13 +393,13 @@ class Book(Headings, Tables, Covers):
                 self.blocks(one.children, Place("Glossary text", label=True, cell=True))
         self.out.append("</text:section>")
 
-    def _box(self, element, place):
+    def _box(self, element: Element, place: Place) -> None:
         begin = len(self.out)
         kind = "warning" if element.classes & WARNINGS else "note"
         self.blocks(element.children, replace(place, base="Text of a box", box=kind))
         self.end_group(begin)
 
-    def _footnote(self, element, place):
+    def _footnote(self, element: Element, place: Place) -> None:
         # A footnote that several places lead to has a way back to each of them, in the line of its label.
         line = list(takewhile(lambda one: one.tag not in BLOCKS, element.elements))
         rest = element.elements[len(line) :]
@@ -407,22 +408,23 @@ class Book(Headings, Tables, Covers):
         self.paragraph([*children, *first], place, element, None if place.label else "Text of a footnote")
         self.blocks(rest, replace(place, base="Text of a footnote") if not place.label else place)
 
-    def _line_block(self, element, place):
+    def _line_block(self, element: Element, place: Place) -> None:
         lines = [one for one in element.find() if "line" in one.classes]
         children = []
         for line in lines:
             children += [line, Element("br", {})]
         self.paragraph(children[:-1], place, element)
 
-    def _figure(self, element, place):
-        captions, run = element.find(name="caption"), []
+    def _figure(self, element: Element, place: Place) -> None:
+        captions = element.find(name="caption")
+        run: list[Element | str] = []
         for one in element.children:
             pictures = [inner for inner in one.walk() if inner.tag == "img"] if isinstance(one, Element) else []
             if isinstance(one, Element) and "caption" in one.classes:
                 self.blocks(run, place)
                 # What stands in its first paragraph is the caption, and the legend follows.
                 self.blocks(one.children, replace(place, base="Caption", label=True))
-            elif len(pictures) == 1 and not one.text().strip():
+            elif isinstance(one, Element) and len(pictures) == 1 and not one.text().strip():
                 self.blocks(run, place)
                 self.pending += self.all_anchors(one)
                 holder = next((link for link in one.walk() if link.tag == "a"), pictures[0])
@@ -434,7 +436,7 @@ class Book(Headings, Tables, Covers):
             run = []
         self.blocks(run, place)
 
-    def _cell(self, element, place):
+    def _cell(self, element: Element, place: Place) -> None:
         """Add a cell of a notebook. A rule parts its code from what it printed, where it printed nothing but lines."""
         listings = element.find("pre")
         plain = len(listings) == 2 and not element.find("img") and element.text().split() == (listings[0].text() + " " + listings[1].text()).split()
@@ -444,11 +446,14 @@ class Book(Headings, Tables, Covers):
         else:
             self.blocks(element.children, place)
 
-    def _listing(self, listing, place, style=None):
+    def _listing(self, listing: Element, place: Place, style: str | None = None) -> None:
         """Add a listing as one paragraph. A row on which a line goes on gets an arrow, which hangs on a sign of that row."""
-        parts, arrows, length = [], set(), 0
+        # Each piece with the style of its letters, or with None where it is ODF already.
+        parts: list[tuple[str, str | None]] = []
+        arrows: set[int] = set()
+        length = 0
 
-        def add(element, style):
+        def add(element: Element, style: str) -> None:
             nonlocal length
             rows = [int(row) for row in element.attributes.get("data-rows", "").split()]
             ends = [*rows[1:], len(element.text().rstrip("\n"))]
@@ -492,7 +497,7 @@ class Book(Headings, Tables, Covers):
         holder = next((one for one in holders_of(listing) if "data-keep" in one.attributes), listing)
         self.put(self.style(name, place, holder), "".join(inside), place=place)
 
-    def _arrow(self):
+    def _arrow(self) -> str:
         self.count += 1
         data = base64.b64encode(_ARROW.encode()).decode()
         return (
@@ -501,16 +506,16 @@ class Book(Headings, Tables, Covers):
         )
 
 
-def _top_of_rights(page):
+def _top_of_rights(page: Element) -> float:
     """Return where the words on the page of rights begin, in millimetres. They stand as low as they can."""
     for rights in page.find(name="rights"):
         first = next(one for one in rights.walk() if one.tag in ("img", "p"))
-        top = first.measure("top") if first.tag == "p" else first.parent.measure("top") + 1.5 * 72 / 25.4
+        top = first.measure("top") if first.tag == "p" else first.holder.measure("top") + 1.5 * 72 / 25.4
         return round(30 + (top - rights.measure("top")) * 25.4 / 72, 1)
     return 30
 
 
-def _entries_of(element):
+def _entries_of(element: Element) -> Iterator[Element | str]:
     """Yield what a field of a reference holds: its paragraphs, the items of its lists, words without a block, and other blocks."""
     for child in element.children:
         if isinstance(child, str):
@@ -522,7 +527,7 @@ def _entries_of(element):
             yield child
 
 
-def _without_tabs(text, column):
+def _without_tabs(text: str, column: int) -> tuple[str, int]:
     """Return a piece of code with spaces in place of its tabs, and the column in which it ends."""
     found = []
     for sign in text:

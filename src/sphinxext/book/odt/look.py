@@ -6,6 +6,7 @@ of its own that is derived from the plain one.
 """
 
 import re
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass
 from xml.sax.saxutils import escape, quoteattr
 
@@ -37,17 +38,17 @@ _COUNTERS = {"decimal": "1", "lower-alpha": "a", "lower-latin": "a", "upper-alph
 MARKERS = _BULLETS.keys() | _COUNTERS.keys()
 
 
-def encode(name):
+def encode(name: str) -> str:
     """Return a style's name as ODF writes it in the attributes that refer to it."""
     return re.sub(r"[^A-Za-z0-9.-]", lambda sign: f"_{ord(sign.group()):x}_", name)
 
 
-def attributes(pairs):
+def attributes(pairs: Mapping[str, object]) -> str:
     """Return attributes as XML. Every value that comes from a page has to go through here, since nothing else quotes it."""
     return "".join(f" {name}={quoteattr(str(value))}" for name, value in pairs.items())
 
 
-def _in_all_scripts(text):
+def _in_all_scripts(text: dict[str, str]) -> dict[str, str]:
     """Return the look of letters for the letters of every script.
 
     LibreOffice keeps typeface, size, weight, slant and language apart for the scripts of East Asia and for those that join
@@ -65,7 +66,7 @@ def _in_all_scripts(text):
     return said
 
 
-def language_of(name):
+def language_of(name: str) -> dict[str, str]:
     """Return ODF's attributes for a language, such as "de" or "de_AT", with the country where most people speak it."""
     parts = name.replace("-", "_").split("_")
     likely = get_global("likely_subtags").get(parts[0], "").split("_")
@@ -78,23 +79,25 @@ class Style:
     """A named style of paragraphs: its parent, what it says of the paragraph and of its letters, and its tab stops."""
 
     parent: str
-    paragraph: dict
-    text: dict
-    own: dict
+    paragraph: dict[str, str]
+    text: dict[str, str]
+    own: dict[str, str]
     tabs: str = ""
 
 
-def _line(points):
+def _line(points: float) -> dict[str, str]:
     return {"fo:line-height": f"{points}pt"}
 
 
-def _face(family, size=None, **more):
+def _face(family: str, size: float | None = None, **more: str) -> dict[str, str]:
     """Return the attributes for a typeface with its size in points."""
     text = {"style:font-name": family} | ({"fo:font-size": f"{size}pt"} if size else {})
     return text | {name.replace("_", "-").replace("fo-", "fo:", 1): value for name, value in more.items()}
 
 
-def space(above=0, below=0, left=None, right=None, indent=None):
+def space(
+    above: float = 0, below: float = 0, left: float | None = None, right: float | None = None, indent: float | None = None
+) -> dict[str, str]:
     """Return the attributes for the space around a paragraph: above and below in points, the others in millimetres."""
     found = {"fo:margin-top": f"{above}pt", "fo:margin-bottom": f"{below}pt"}
     for name, value in (("fo:margin-left", left), ("fo:margin-right", right), ("fo:text-indent", indent)):
@@ -111,12 +114,12 @@ NEW_PAGE = {"fo:break-before": "page"}
 _THIN = f"0.2mm solid {RULE}"
 
 
-def _tabs(*stops):
+def _tabs(*stops: tuple[float, str]) -> str:
     """Return tab stops, each a place in millimetres and its kind."""
     return "<style:tab-stops>" + "".join(f'<style:tab-stop style:position="{place}mm" style:type="{kind}"/>' for place, kind in stops) + "</style:tab-stops>"
 
 
-def _paragraph_styles(covers, addresses):
+def _paragraph_styles(covers: bool, addresses: bool) -> Iterator[tuple[str, str, dict[str, str], dict[str, str], dict[str, str], str]]:
     """Yield the name of each style of paragraphs, its parent, what it says of the paragraph and of its letters, attributes
     of the style itself, and its tab stops."""
     label, letters = _line(14.25), _face(LABEL, 9.5)
@@ -140,8 +143,8 @@ def _paragraph_styles(covers, addresses):
 
     yield "Heading", "Standard", {**NEXT, **WHOLE}, {}, {"style:next-style-name": encode("Text body")}, ""
 
-    def outline(level):
-        return {"style:default-outline-level": level}
+    def outline(level: int) -> dict[str, str]:
+        return {"style:default-outline-level": str(level)}
 
     if covers:
         chapter = {"style:master-page-name": encode("First page of a chapter")}
@@ -263,18 +266,28 @@ CHARACTERS = {
 class Look:
     """The named styles of one document. What the writer derives from them is added while it writes."""
 
-    def __init__(self, covers, language, foot="", rights_top=30, addresses=False, numbered=()):
+    def __init__(
+        self,
+        covers: bool,
+        language: str,
+        foot: str = "",
+        rights_top: float = 30,
+        addresses: bool = False,
+        numbered: Collection[int] = (),
+    ) -> None:
         """Take the styles of a book with covers or of a report. `foot` is what each page has at its foot, and `rights_top` is
         the upper margin of the page of rights in millimetres. `addresses` says that one stands below the title of each chapter,
         and `numbered` names the levels of headings that have numbers."""
         self.covers, self.language, self.foot, self.rights_top, self.numbered = covers, language, foot, rights_top, numbered
-        self.paragraphs = {name: Style(*style) for name, *style in _paragraph_styles(covers, addresses)}
+        self.paragraphs = {name: Style(parent, paragraph, text, own, tabs) for name, parent, paragraph, text, own, tabs in _paragraph_styles(covers, addresses)}
         self.characters = dict(CHARACTERS)
-        self.lists = {}
+        self.lists: dict[str, str] = {}
         # Where the text of a page begins, in millimetres.
         self.text_top = 30 if covers else 24
 
-    def derive(self, name, words, paragraph=None, text=None):
+    def derive(
+        self, name: str, words: str, paragraph: dict[str, str] | None = None, text: dict[str, str] | None = None
+    ) -> str:
         """Return the name of a style that is like another one but for some attributes. `words` say in what it differs."""
         fresh = f"{name}, {words}"
         # A style takes the page on which it begins from no other one. The level of a heading comes from the other style, since
@@ -283,20 +296,30 @@ class Look:
         self.paragraphs.setdefault(fresh, Style(name, paragraph or {}, text or {}, kept))
         return fresh
 
-    def left_of(self, name):
+    def left_of(self, name: str) -> float:
         """Return how far a style moves its paragraphs in, in millimetres."""
         style = self.paragraphs.get(name)
         while style is not None and "fo:margin-left" not in style.paragraph:
             style = self.paragraphs.get(style.parent)
         return float(style.paragraph["fo:margin-left"].removesuffix("mm")) if style is not None else 0.0
 
-    def letters(self, code=False, strong=False, emphasis=False, label=False, size=None, more=None, language=""):
+    def letters(
+        self,
+        code: bool = False,
+        strong: bool = False,
+        emphasis: bool = False,
+        label: bool = False,
+        size: float = 10,
+        more: dict[str, dict[str, str]] | None = None,
+        language: str = "",
+    ) -> str:
         """Return the name of the style for letters that differ from those around them, or nothing where they don't.
 
         `label` says that the letters around are of the face of the labels. `size` is that of code, in points. `more` names
         attributes of a kind of its own, such as those of a raised letter, by the words for it.
         """
-        words, look = [], {}
+        words: list[str] = []
+        look: dict[str, str] = {}
         if strong:
             words.append("Strong Emphasis" + (" in labels" if label and not code else ""))
             look |= {"style:font-name": LABEL_SEMIBOLD if label else TEXT_SEMIBOLD}
@@ -319,7 +342,7 @@ class Look:
             self.characters.setdefault(name, look)
         return name
 
-    def list_style(self, marker, indent, box=False, sign=None):
+    def list_style(self, marker: str, indent: float, box: bool = False, sign: str | None = None) -> str:
         """Return the name of a style for lists whose items have a marker, as CSS names it. `indent` is where they begin.
 
         `sign` is what a page has chosen itself in place of a marker. A paragraph has its bars where its marker may begin. So
@@ -350,7 +373,7 @@ class Look:
         self.lists[name] = "".join(levels)
         return name
 
-    def styles(self, automatic):
+    def styles(self, automatic: str) -> str:
         """Return all styles as ODF, with the automatic ones that the writer needs for its tables."""
         families = "".join(f'<style:font-face style:name="{name}" svg:font-family="\'{name}\'"/>' for name in FACES)
         found = [f"<office:font-face-decls>{families}</office:font-face-decls><office:styles>"]
@@ -376,7 +399,7 @@ class Look:
         found.append(f"<office:automatic-styles>{layouts}{automatic}</office:automatic-styles><office:master-styles>{pages}</office:master-styles>")
         return "".join(found)
 
-    def _outline_level(self, level):
+    def _outline_level(self, level: int) -> str:
         """Return how a level of the headings is numbered. The number of a book's chapter has a line of its own."""
         alone = self.covers and level == 1
         gap = "\u00a0\u00a0" if alone else "\u00a0"
@@ -385,18 +408,26 @@ class Look:
         if level in self.numbered:
             said, behind = {"style:num-format": "1", "style:num-suffix": gap}, "newline" if alone else "space"
             if level > 1:
-                said["text:display-levels"] = level
+                said["text:display-levels"] = str(level)
         return (
             f'<text:outline-level-style text:level="{level}" text:style-name="{encode("Chapter number" if alone else "Section number")}"{attributes(said)}>'
             '<style:list-level-properties text:list-level-position-and-space-mode="label-alignment">'
             f'<style:list-level-label-alignment text:label-followed-by="{behind}" fo:margin-left="0mm" fo:text-indent="0mm"/></style:list-level-properties></text:outline-level-style>'
         )
 
-    def _pages(self):
+    def _pages(self) -> tuple[str, str]:
         """Return the page styles. A chapter's first page is a style of its own, because it has no head."""
-        layouts, pages = [], []
+        layouts: list[str] = []
+        pages: list[str] = []
 
-        def add(name, margins, foot=None, head=None, following=None, header=True):
+        def add(
+            name: str,
+            margins: tuple[float, float, float, float],
+            foot: str | None = None,
+            head: tuple[str, str] | None = None,
+            following: str | None = None,
+            header: bool = True,
+        ) -> None:
             top, right, bottom, left = margins
             ends = '<style:header-style><style:header-footer-properties fo:min-height="4.5mm" fo:margin-bottom="9mm" style:dynamic-spacing="false"/></style:header-style>' if header else ""
             ends += '<style:footer-style><style:header-footer-properties fo:min-height="4.5mm" fo:margin-top="9mm" style:dynamic-spacing="false"/></style:footer-style>'
@@ -434,7 +465,7 @@ class Look:
         return "".join(layouts), "".join(pages)
 
 
-def _frames():
+def _frames() -> dict[str, dict[str, str]]:
     """Return the styles of the frames by their names."""
     plain = {"fo:border": "none", "fo:padding": "0mm", "style:wrap": "run-through", "style:number-wrapped-paragraphs": "no-limit", "draw:fill": "none"}
     page = {"style:horizontal-pos": "from-left", "style:horizontal-rel": "page", "style:vertical-pos": "from-top", "style:vertical-rel": "page"}
