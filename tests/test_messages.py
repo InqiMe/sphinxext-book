@@ -182,9 +182,10 @@ def test_what_nobody_could_read_stops_the_build(tmp_path, page, messages):
         ),
         (
             "/bin/sh",
-            'book_form = "book"\nbook_front_picture = "photo.png"\nbook_licence_file = "old.txt"\n',
+            'book_form = "book"\nbook_front_picture = "photo.png"\nbook_back_picture = "PHOTO.SVG"\nbook_licence_file = "old.txt"\n',
             [
                 "The file photo.png isn't an SVG file, and a cover only takes SVG",
+                "The drawing PHOTO.SVG can't be read as XML: not well-formed",
                 "The file old.txt, which book_licence_file names, isn't written in UTF-8",
             ],
         ),
@@ -204,6 +205,7 @@ def test_wrong_settings_stop_the_build_before_a_page_is_read(tmp_path, monkeypat
         "index.md": "# A page\n\nText.\n",
         "torn.svg": DRAWING.format("<text>torn"),
         "photo.png": b"\x89PNG\r\n",
+        "PHOTO.SVG": b"\x89PNG\r\n",
         "empty.txt": " \n\n",
         "old.txt": "Copyright © 2026 Fernhill\n".encode("latin-1"),
     }

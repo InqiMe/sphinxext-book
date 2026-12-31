@@ -73,7 +73,7 @@ def _read_drawing(path):
     """Return the bytes of a file that is a drawing by its name or by its content, or None for another picture."""
     data = path.read_bytes()
     drawn = drawing_in(data)
-    return data if drawn is None and path.suffix == ".svg" else drawn
+    return data if drawn is None and path.suffix.lower() == ".svg" else drawn
 
 
 def root_of(path):
