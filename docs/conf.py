@@ -6,7 +6,7 @@ project = "sphinxext-book"
 author = "Inqi"
 release = __version__
 # The day of the release, as CHANGELOG.md has it.
-today = "31 December 2026"
+today = "1 January 2027"
 language = "en"
 extensions = ["myst_parser", "sphinxext.book"]
 # The page on accessibility is a long table for looking things up, so it stays on the web alone.

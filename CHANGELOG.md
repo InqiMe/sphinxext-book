@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1 (2027-01-01)
+
+Most of this release is documentation, because PyPI shows a new README only with a new version. It also fixes a bug: an unusual SVG file
+could make the build hang. If you print drawings from other people, please upgrade. Otherwise there's no hurry.
+
+- An SVG file with many square brackets in the `<!DOCTYPE …>` at its top could make the build hang. Such files now build normally.
+- The README now starts with how to add sphinxext-book to docs that you already have. The commands use a new environment, because the
+  package needs Sphinx 9.2 or later, and pip would otherwise upgrade the Sphinx that you use now. The README also says at the top that
+  the pages are always A4.
+- The README links to [the manual](https://github.com/InqiMe/sphinxext-book/blob/main/examples/manual.pdf), a PDF that sphinxext-book
+  printed from its own docs.
+- [Getting started](https://github.com/InqiMe/sphinxext-book/blob/main/docs/getting-started.md) is a new page. It says how to install a
+  browser, and what to do if the first build fails.
+
 ## 0.1.0 (2026-12-31)
 
 The first release. sphinxext-book prints your Sphinx docs as a PDF, as a report or a book, with Chrome, Chromium or Edge instead of
