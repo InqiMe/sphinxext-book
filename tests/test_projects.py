@@ -3,6 +3,7 @@
 import http.server
 import re
 import threading
+import time
 from base64 import b64encode
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from pypdf import PdfReader
 
 import sphinxext.book
 from sphinxext.book import numbers
-from sphinxext.book.drawings import fill_colour
+from sphinxext.book.drawings import fill_colour, markup_of
 from sphinxext.book.forms import FORMS
 from sphinxext.book.printing import EDGE, outline
 
@@ -82,6 +83,31 @@ def test_what_a_website_has_beside_the_pages_gives_no_warning(tmp_path):
     assert "1 short = 1\n2 measure(1" in text
     assert "Module Index" in text
     assert "[source]" not in text
+
+
+@pytest.mark.parametrize(
+    ("before", "encoding"),
+    [
+        ('<?xml version="1.0"?>\n<?xml-stylesheet href="a.css"?>\n<!-- No <svg> yet. -->\n', "utf-8-sig"),
+        ('<?xml version="1.0" encoding="windows-1252"?>\n<!-- Übersicht -->', "windows-1252"),
+        ('<?xml version="1.0" encoding="UTF-16"?>\n<!-- Übersicht -->', "utf-16"),
+        # What stands in quotation marks ends nothing, neither the document type nor its list of entities.
+        ('<!DOCTYPE svg [<!ENTITY end "]><svg>"> <!-- ]> -->]>\n', "utf-8"),
+    ],
+)
+def test_the_markup_of_a_drawing_begins_with_its_first_element(tmp_path, before, encoding):
+    drawing = DRAWING.format("", "<title>Übersicht</title>")
+    (tmp_path / "a.svg").write_bytes((before + drawing).encode(encoding))
+    assert markup_of(tmp_path / "a.svg") == drawing
+
+
+def test_brackets_in_the_document_type_do_not_hold_the_build_up(tmp_path):
+    """A search for the end of the document type could take twice as long for each further bracket."""
+    drawing = DRAWING.format("", "")
+    (tmp_path / "a.svg").write_text(f'<!DOCTYPE svg SYSTEM "{"][" * 26}[">{drawing}', encoding="utf-8")
+    start = time.process_time()
+    assert markup_of(tmp_path / "a.svg") == drawing
+    assert time.process_time() - start < 2
 
 
 def test_two_drawings_that_share_a_name_keep_their_looks(tmp_path):

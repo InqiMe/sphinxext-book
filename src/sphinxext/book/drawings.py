@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote_to_bytes
+from xml.parsers import expat
 
 import pdfplumber
 from docutils import nodes
@@ -44,8 +45,6 @@ LEAST_CONTRAST = 4.5
 # What the text of the book has itself: criterion 1.4.6, and the size of its labels in points. The PDF gives 9.5 as 9.49.
 EASY_CONTRAST, EASY_SIZE = 7, 9.48
 _UNIT = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": POINT, "pc": 12 * POINT, "px": 25.4 / 96, "": 25.4 / 96}
-# What can stand in an XML file before its first element: instructions, comments and the type of the document.
-_PROLOGUE = re.compile(r"(?:[\s\ufeff]+|<\?.*?\?>|<!--.*?-->|<!DOCTYPE(?:\[.*?\]|[^\[>])*>)*", re.S)
 
 
 # Red, green and blue, each from 0 to 255.
@@ -109,9 +108,12 @@ def markup_of(path: Path) -> str:
     encoding = named.group(1).decode() if named else "utf-8"
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         encoding = "utf-16"
-    text = data.decode(encoding)
-    prologue = _PROLOGUE.match(text)
-    return text[prologue.end() :] if prologue else text
+    # The type of the document can hold tags and brackets in quotation marks, so the XML reader says where it ends.
+    beginnings: list[int] = []
+    reader = expat.ParserCreate()
+    reader.StartElementHandler = lambda *_: beginnings.append(reader.CurrentByteIndex)
+    reader.Parse(data, True)
+    return data.decode(encoding)[len(data[: beginnings[0]].decode(encoding)) :]
 
 
 def drawing_fault(folder: Path, name: str) -> str:
