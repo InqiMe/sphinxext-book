@@ -42,7 +42,7 @@ The document is printed, but look at these places first:
 |---|---|
 | `book.title` | Your start page has no heading above all others, so the project's name is the title. Or the title holds a picture or a footnote, which can't be shown there. |
 | `book.language` | `language` isn't set, or it's one for which the package has no words of its own. |
-| `book.sign` | A sign isn't in the typefaces of the book. ✅ and ❌ are printed as ✓ and ✗. For any other sign, the build takes a typeface of your computer. |
+| `book.sign` | A sign isn't in the typefaces of the book. The emoji of a green tick and of a red cross are printed as ✓ and ✗. For any other sign, the build takes a typeface of your computer. |
 | `book.drawing` | Words in a drawing are small or pale, or the drawing asks the web for a typeface. |
 | `book.html` | Raw HTML holds something that paper can't show, such as a video. Or a name in angle brackets, such as `<name>`, looks like a tag, and the browser shows nothing there. Mark it as code. |
 | `book.link` | A link leads to a page or a file that isn't printed. Its words are there, without the link. |

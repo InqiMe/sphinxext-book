@@ -44,15 +44,19 @@ test too.
 
 PyPI shows the README as well, so its links have to be absolute. The pages in `docs/` can use relative ones.
 
-The pictures in the README show pages of the two documents in `tests/documents/`, and `examples/air-report.pdf` is printed from the
-folder beside it. If your change alters how these pages look, print and draw them again, with a new folder for the prints:
+The README leads to two PDFs. `examples/air-report.pdf` is printed from the folder beside it. If your change alters how its pages look,
+print it again, with a new folder for the build:
 
 ```bash
-python tools/draw_pictures.py build/prints
+python tools/print_examples.py build/prints air-report
 ```
 
-PyPI keeps the README of each release for good, and its pictures and the example lie on `main`. So change what they show, but don't
-rename them or take them away.
+`examples/manual.pdf` is printed from the pages in `docs/`, and only when a release is due. A new page also needs a place in the
+`toctree` of `docs/index.md`. For a release, set `today` in `docs/conf.py` and the version at the top of the README, and run the command
+above with `manual` in place of `air-report`. It also draws `images/manual-pages.png`, the README's picture, from the same print.
+
+PyPI keeps the README of each release for good, and takes these PDFs and the pictures in `images/` from `main`. So change what they show,
+but don't rename them or take them away. The three other pictures belong to the README of 0.1.0 alone and aren't drawn again.
 
 ## Changing the ODT
 

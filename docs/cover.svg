@@ -1,0 +1,17 @@
+<svg aria-label="A long page in a browser's window, and beside it the same page as four sheets of paper." xmlns="http://www.w3.org/2000/svg" width="186mm" height="160mm" viewBox="0 0 186 160" fill="none" stroke="#004750" stroke-width="1.2">
+<path d="M10.6 14 H64 V146 M10.6 14 V146"/>
+<rect x="10.6" y="8" width="53.4" height="10" fill="#004750"/>
+<path d="M18 30 H42" stroke-width="3"/>
+<path d="M18 40 H56 M18 47 H56 M18 54 H50 M18 65 H56 M18 72 H56 M18 79 H46 M18 90 H56 M18 97 H56 M18 104 H53 M18 115 H56 M18 122 H56 M18 129 H48 M18 140 H56"/>
+<rect x="84" y="8.6" width="41" height="58" fill="#004750"/>
+<path d="M90 22 H112" stroke="#ffffff" stroke-width="3"/>
+<path d="M90 30 H106" stroke="#ffffff"/>
+<rect x="135" y="8.6" width="41" height="58"/>
+<path d="M140 18 H154" stroke-width="3"/>
+<path d="M140 27 H162 M140 33 H162 M140 39 H158 M140 48 H162 M140 54 H160 M166 27 H171 M166 33 H171"/>
+<rect x="84" y="78" width="41" height="58"/>
+<path d="M89 87 H111 M89 93 H111 M89 99 H107"/>
+<path d="M89 109 H120 V127 H89 Z M89 115 H120 M89 121 H120 M100 109 V127"/>
+<rect x="135" y="78" width="41" height="58"/>
+<path d="M140 87 H162 M140 93 H162 M140 99 H156 M140 108 H162 M140 114 H162 M140 120 H159 M166 108 H171"/>
+</svg>

@@ -1,10 +1,11 @@
 """The documentation's examples build and run, its links lead somewhere, and its claims hold.
 
-The documentation is the README and the pages in ``docs/``. The tests read them together, so a table or a checked sentence may stand
-on any page, but only on one.
+The documentation is the README and the pages in ``docs/``. The tests read them together, so a table may stand on any page, but only
+on one. The same holds for a checked sentence, apart from those of the README that `docs/getting-started.md` repeats.
 """
 
 import ast
+import datetime
 import os
 import re
 import shlex
@@ -38,6 +39,9 @@ PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["
 REPOSITORY = "https://github.com/InqiMe/sphinxext-book/"
 RAW = "https://raw.githubusercontent.com/InqiMe/sphinxext-book/main/"
 BROWSER = os.environ.get("BOOK_CHROMIUM", "chromium")
+CHANGELOG = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+# The newest version that has a date, so it is out or is just being prepared.
+[(RELEASED, RELEASE_DAY), *_] = re.findall(r"^## (\S+) \((\d{4}-\d{2}-\d{2})\)$", CHANGELOG, re.M)
 
 
 def code_blocks(text, info):
@@ -97,44 +101,101 @@ def test_the_readme_leads_to_every_page_by_an_absolute_address():
     targets = [link.partition("#")[0] for link in links(README)]
     # A relative link would break on PyPI.
     assert [target for target in targets if not urlsplit(target).scheme] == []
-    assert {f"{REPOSITORY}blob/main/{name}" for name in DOCS} <= set(targets)
+    # The start page of the printed manual says nothing that the README doesn't say.
+    assert {f"{REPOSITORY}blob/main/{name}" for name in DOCS if name != "docs/index.md"} <= set(targets)
 
 
-def test_the_pictures_are_light_and_large_enough_to_read():
-    pictures = sorted(link.removeprefix(RAW) for link in links(README) if link.startswith(RAW))
-    assert pictures == sorted(f"images/{path.name}" for path in (ROOT / "images").iterdir())
-    for name in pictures:
-        with Image.open(ROOT / name) as picture:
-            # The page's text has 10.5 pt, so it is 12 pixels high where a picture of 700 pixels is shown.
-            assert picture.width >= 1400
-            assert picture.convert("L").getpixel((20, 20)) == 255
+def test_the_readme_names_the_released_version():
+    assert re.findall(r"\[Version (\S+) on PyPI\]\(https://pypi\.org/project/sphinxext-book/\)", README) == [RELEASED]
 
 
-def test_the_first_commands_print_a_report(tmp_path, monkeypatch):
-    """The README's commands run as they stand, apart from the first three, which install the package in an environment of its own."""
-    [_, block, *_] = re.findall(r"^```(?:bash|python)\n(.*?)^```$", "```bash\n```\n" + README, re.M | re.S)
-    make, activate, install, new, printing_ = map(shlex.split, block.splitlines())
-    assert make == ["python3", "-m", "venv", "venv"]
-    assert activate == [".", "venv/bin/activate"]
-    assert install == ["pip", "install", f"{PROJECT['name']}[markdown]"]
+def test_the_pictures_of_the_first_readme_stay():
+    """PyPI shows the README of 0.1.0 for as long as that release exists, and the README takes its pictures from here."""
+    assert {"book-chapter.png", "book-cover.png", "report-findings.png"} <= {path.name for path in (ROOT / "images").iterdir()}
+
+
+def test_the_picture_leads_to_the_manual_and_is_sharp():
+    [(described, picture)] = re.findall(rf"^\[!\[([^\]]+)\]\({re.escape(RAW)}([^)]+)\)\]\({re.escape(REPOSITORY)}blob/main/examples/manual\.pdf\)$", README, re.M)
+    assert described
+    with Image.open(ROOT / picture) as image:
+        # GitHub shows the README at 838 pixels, and a sharp screen has two of its own for each of them.
+        assert image.width >= 2 * 838
+        # Between the pages the background shows through, so the picture also suits GitHub's dark theme.
+        assert image.convert("RGBA").getchannel("A").getextrema() == (0, 255)
+
+
+def run_sphinx(line):
+    """Run a documented `sphinx-build` command as it stands, with the browser of the tests, and return the finished process."""
+    name, *arguments = shlex.split(line)
+    assert name == "sphinx-build"
+    return subprocess.run([sys.executable, "-m", "sphinx", *arguments, "-D", f"book_chromium={BROWSER}"], capture_output=True, text=True, check=False)
+
+
+@pytest.fixture
+def pdf_of_docs(tmp_path, monkeypatch):
+    """Write docs of two pages with the documented settings, go to the folder around them, and return the path of their PDF."""
+    [settings] = code_blocks(README, "python")
+    [(place, name)] = re.findall(r"It lies in `([^`]+)` and is named after your project, for example `([^`]+)`", PROSE)
+    pages = {
+        "conf.py": f'project = "{Path(name).stem}"\nlanguage = "en"\n{settings}',
+        "index.rst": "Pump Tools\n==========\n\n.. toctree::\n\n   valves\n   sums\n",
+        "valves.rst": "Valves\n======\n\nWords.\n",
+        "sums.rst": "Sums\n====\n\nWords.\n",
+    }
     monkeypatch.chdir(tmp_path)
-    assert new.pop(0) == PROJECT["name"]
-    assert command.main(new) == 0
-    assert printing_.pop(0) == "sphinx-build"
-    done = subprocess.run([sys.executable, "-m", "sphinx", *printing_, "-W", "-D", f"book_chromium={BROWSER}"], capture_output=True, text=True, check=False)
+    Path("docs").mkdir()
+    for path, text in pages.items():
+        Path("docs", path).write_text(text, encoding="utf-8")
+    return Path(place, name)
+
+
+def test_the_first_commands_print_docs_that_exist(pdf_of_docs):
+    install, printing_, _ = code_blocks(README, "bash")
+    assert install.splitlines() == ["python3 -m venv venv", ". venv/bin/activate", f"pip install {PROJECT['name']}"]
+    done = run_sphinx(printing_)
+    assert (done.returncode, done.stderr) == (0, "")
+    assert re.findall(r"The PDF is in `([^`]+)`", PROSE) == [str(pdf_of_docs.parent)]
+    assert pdf_of_docs.is_file()
+
+
+def test_a_page_that_stops_the_build_can_be_left_out(pdf_of_docs):
+    _, printing_, leaving_out, _ = code_blocks(PAGES["docs/getting-started.md"], "bash")
+    [page] = re.findall(r"leave out the page that it's on, here `([^`]+)`", PROSE)
+    Path("docs", page).write_text("Sums\n====\n\n.. math:: x^2\n", encoding="utf-8")
+    assert run_sphinx(printing_).returncode == 2
+    assert not pdf_of_docs.exists()
+    done = run_sphinx(leaving_out)
     assert done.returncode == 0, done.stderr
-    [pdf] = re.findall(r"The PDF is `([^`]+)`", PROSE)
-    [page] = re.findall(r"write your report into `([^`]+)`", PROSE)
+    assert "toctree contains reference to excluded document 'sums'" in done.stderr
+    assert pdf_of_docs.is_file()
+
+
+def test_the_commands_for_a_new_report_print_it(tmp_path, monkeypatch):
+    """The commands run as they stand, apart from the first three, which install the package in an environment of its own."""
+    *_, block = code_blocks(README, "bash")
+    assert code_blocks(PAGES["docs/getting-started.md"], "bash")[-1] == block
+    make, activate, install, new, printing_ = block.splitlines()
+    assert make == "python3 -m venv venv"
+    assert activate == ". venv/bin/activate"
+    assert shlex.split(install) == ["pip", "install", f"{PROJECT['name']}[markdown]"]
+    monkeypatch.chdir(tmp_path)
+    name, *arguments = shlex.split(new)
+    assert name == PROJECT["name"]
+    assert command.main(arguments) == 0
+    done = run_sphinx(printing_)
+    assert (done.returncode, done.stderr) == (0, "")
+    [pdf] = set(re.findall(r"The PDF is `([^`]+)`", PROSE))
+    [page] = set(re.findall(r"write your report into `([^`]+)`", PROSE))
     assert (tmp_path / pdf).is_file()
     assert (tmp_path / page).is_file()
 
 
 def test_the_documented_requirements_are_those_of_the_package():
-    [python] = re.findall(r"You need Python (\S+) or later, and", PROSE)
+    [python] = set(re.findall(r"You need Python (\S+) or later, and", PROSE))
     assert PROJECT["requires-python"] == f">={python}"
     [(lowest, major)] = re.findall(r"pip installs Sphinx for you, (\S+) or a later (\d+)\.x\.", PROSE)
     assert f"sphinx>={lowest},<{int(major) + 1}" in PROJECT["dependencies"]
-    assert re.findall(r"If your Sphinx is older than (\S+), pip replaces it", PROSE) == [lowest]
+    assert set(re.findall(r"If your Sphinx is older than (\S+), pip replaces it", PROSE)) == {lowest}
     extras = set(re.findall(r"pip install \"sphinxext-book\[([^\]]+)\]\"", DOCUMENTATION))
     assert extras == set(PROJECT["optional-dependencies"])
 
@@ -207,18 +268,29 @@ def code_blocks_of_markdown(text):
 
 def test_the_release_has_its_section_in_the_changelog():
     """The date is written when the release is due. At a tag, `release.yml` refuses a section that is still unreleased."""
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    [version, *_] = re.findall(r"^## (\S+) \((?:\d{4}-\d{2}-\d{2}|unreleased)\)$", changelog, re.M)
+    [version, *_] = re.findall(r"^## (\S+) \((?:\d{4}-\d{2}-\d{2}|unreleased)\)$", CHANGELOG, re.M)
     assert version == sphinxext.book.__version__
 
 
+def test_the_manual_is_that_of_the_released_version(tmp_path):
+    """The manual is only printed again for a release. In between, the pages in `docs/` have to print without a warning."""
+    manual = "examples/manual.pdf"
+    assert f"{REPOSITORY}blob/main/{manual}" in links(README)
+    with pdfplumber.open(str(ROOT / manual)) as pdf:
+        cover = pdf.pages[0].extract_text().splitlines()
+    day = datetime.date.fromisoformat(RELEASE_DAY)
+    assert cover[-2:] == [f"Version {RELEASED}", f"{day.day} {day:%B %Y}"]
+    print_pages(ROOT / "docs", tmp_path)
+
+
 def test_the_example_is_what_the_package_prints_today(tmp_path):
-    """The README leads to the finished PDF of a report, and `tools/draw_pictures.py` prints it again after a change."""
+    """The README leads to the finished PDF of a report, and `tools/print_examples.py` prints it again after a change."""
 
     def words_of(path):
         with pdfplumber.open(str(path)) as pdf:
             # A line can break elsewhere in another version of the browser.
             return len(pdf.pages), sorted(word for page in pdf.pages for word in page.extract_text().split())
 
-    [example] = [link.removeprefix(f"{REPOSITORY}blob/main/") for link in links(README) if link.endswith(".pdf")]
+    example = "examples/air-report.pdf"
+    assert f"{REPOSITORY}blob/main/{example}" in links(README)
     assert words_of(ROOT / example) == words_of(print_pages((ROOT / example).with_suffix(""), tmp_path).pdf)
